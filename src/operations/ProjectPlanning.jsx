@@ -199,17 +199,17 @@ function RevisionPlanTable({ snap }) {
           <colgroup>{[50, 56, 190, 110, 84, 84, 60, 84, 84, 70, 84, 84, 84, 84, 110, 160].map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
           <thead>
             <tr>
-              {["BOQ No", "Activity No", "Description of Activity", "Dependency By", "Dependency Start Date", "Dependency Target Date", "Material Lead Days", "Material Lead Date", "Material Delivery Date", "Activity Duration (Days)", "Start Date", "Finish Date", "Started Date", "Finished Date", "Status", "Remarks"].map(h => <th key={h} style={th}>{h}</th>)}
+              {["BOQ No", "Activity No", "Description of Activity", "Dependency By", "Dependency Start Date", "Dependency Target Date", "Material Lead Days", "Material Delivery Date", "Activity Duration (Days)", "Start Date", "Finish Date", "Started Date", "Finished Date", "Status", "Remarks"].map(h => <th key={h} style={th}>{h}</th>)}
             </tr>
           </thead>
           <tbody>
-            {rows.length === 0 ? <tr><td colSpan={16} style={{ ...td, textAlign: "center", color: "var(--hz-faint)", padding: 24 }}>No activities in this revision.</td></tr> : rows.map((r, i) => {
+            {rows.length === 0 ? <tr><td colSpan={15} style={{ ...td, textAlign: "center", color: "var(--hz-faint)", padding: 24 }}>No activities in this revision.</td></tr> : rows.map((r, i) => {
               const [label, color] = status(r);
               return (
                 <tr key={r.key}>
                   <td style={c}>{r.boqNo || "—"}</td><td style={c}>{i + 1}</td><td style={td}>{r.description}</td><td style={c}>{r.dependency}</td>
                   <td style={c}>{fmtDate(r.dependencyStartDate)}</td><td style={c}>{fmtDate(r.dependencyTargetDate)}</td>
-                  <td style={c}>{r.materialLeadDays}</td><td style={c}>{fmtDate(r.materialLeadDate)}</td><td style={c}>{fmtDate(r.materialDeliveryDate)}</td><td style={c}>{r.durationDays}</td>
+                  <td style={c}>{r.materialLeadDays}</td><td style={c}>{fmtDate(r.materialDeliveryDate)}</td><td style={c}>{r.durationDays}</td>
                   <td style={c}>{fmtDate(r.plannedStart)}</td><td style={c}>{fmtDate(r.plannedFinish)}</td><td style={c}>{fmtDate(r.actualStart)}</td><td style={c}>{fmtDate(r.actualFinish)}</td>
                   <td style={{ ...c, fontWeight: 700, color }}>{label}</td><td style={td}>{r.remarks}</td>
                 </tr>
@@ -826,7 +826,7 @@ export default function ProjectPlanning({ project, user, boqItems, boqLoading, h
       const rowsHtml = g.rows.filter(visible).map(r => `<tr>
         <td style="${cell}">${esc(r.boqNo)}</td><td style="${cell}text-align:center;">${serialByKey[r.key]}</td>
         <td style="${cell}">${esc(r.description)}</td><td style="${cell}">${esc(r.dependency)}</td>
-        <td style="${cell}">${esc(fmtDate(r.dependencyStartDate))}</td><td style="${cell}">${esc(fmtDate(r.dependencyTargetDate))}</td><td style="${cell}text-align:center;">${esc(r.materialLeadDays)}</td><td style="${cell}">${esc(fmtDate(r.materialLeadDate))}</td><td style="${cell}">${esc(fmtDate(r.materialDeliveryDate))}</td>
+        <td style="${cell}">${esc(fmtDate(r.dependencyStartDate))}</td><td style="${cell}">${esc(fmtDate(r.dependencyTargetDate))}</td><td style="${cell}text-align:center;">${esc(r.materialLeadDays)}</td><td style="${cell}">${esc(fmtDate(r.materialDeliveryDate))}</td>
         <td style="${cell}text-align:center;">${esc(r.durationDays)}</td>
         <td style="${cell}">${esc(fmtDate(r.plannedStart))}</td><td style="${cell}">${esc(fmtDate(r.plannedFinish))}</td>
         <td style="${cell}">${esc(fmtDate(r.actualStart))}</td><td style="${cell}">${esc(fmtDate(r.actualFinish))}</td>
@@ -844,13 +844,13 @@ export default function ProjectPlanning({ project, user, boqItems, boqLoading, h
       <table style="width:100%;table-layout:fixed">
         <colgroup>${["5%","3%","10%","7%","7%","7%","5%","7%","7%","5%","6%","6%","6%","6%","7%","7%","7%"].map(w => `<col style="width:${w}">`).join("")}</colgroup>
         <thead>
-          <tr><td colspan="17" style="padding:0 0 6px 0;border:none">
+          <tr><td colspan="16" style="padding:0 0 6px 0;border:none">
       <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #111;padding-bottom:3px;margin-bottom:4px">
         <img src="${window.location.origin}/happizo-logo.png" alt="Happizo" style="width:46px;height:auto" />
         <div style="text-align:right;font-size:8.5px;line-height:1.3"><b>${esc(COMPANY.name)}</b><br/>${esc(COMPANY.addr1)}, ${esc(COMPANY.addr2)}<br/>GSTIN: ${esc(COMPANY.gst)}</div></div>
       <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 18px;text-align:left;margin-bottom:2px"><span style="font-size:13px;font-weight:800">Project Schedule</span>${info.map(([k, v]) => `<span style="font-size:9px;font-weight:400"><span style="color:#475569">${esc(k)}</span> <b style="margin-left:4px">${esc(v)}</b></span>`).join("")}</div>
           </td></tr>
-          <tr><th rowspan="2" style="${th}">BOQ No</th><th rowspan="2" style="${th}">Activity No</th><th rowspan="2" style="${th}">Description of Activity</th><th rowspan="2" style="${th}">Dependency By</th><th rowspan="2" style="${th}">Dependency Start Date</th><th rowspan="2" style="${th}">Dependency Target Date</th><th rowspan="2" style="${th}">Material Lead Days</th><th rowspan="2" style="${th}">Material Lead Date</th><th rowspan="2" style="${th}">Material Delivery Date</th><th rowspan="2" style="${th}">Activity Duration (Days)</th><th colspan="2" style="${th}">Planned date</th><th colspan="2" style="${th}">Actual</th><th colspan="2" style="${th}">Status</th><th rowspan="2" style="${th}">Remarks</th></tr>
+          <tr><th rowspan="2" style="${th}">BOQ No</th><th rowspan="2" style="${th}">Activity No</th><th rowspan="2" style="${th}">Description of Activity</th><th rowspan="2" style="${th}">Dependency By</th><th rowspan="2" style="${th}">Dependency Start Date</th><th rowspan="2" style="${th}">Dependency Target Date</th><th rowspan="2" style="${th}">Material Lead Days</th><th rowspan="2" style="${th}">Material Delivery Date</th><th rowspan="2" style="${th}">Activity Duration (Days)</th><th colspan="2" style="${th}">Planned date</th><th colspan="2" style="${th}">Actual</th><th colspan="2" style="${th}">Status</th><th rowspan="2" style="${th}">Remarks</th></tr>
           <tr><th style="${th}">Start Date</th><th style="${th}">Finish Date</th><th style="${th}">Started Date</th><th style="${th}">Finished Date</th><th style="${th}">Completed</th><th style="${th}">Not Completed</th></tr>
         </thead><tbody>${body}</tbody></table>
       <div style="font-size:9px;color:#64748b;margin-top:8px">Printed ${esc(new Date().toLocaleString("en-IN"))}</div>
@@ -867,22 +867,22 @@ export default function ProjectPlanning({ project, user, boqItems, boqLoading, h
       ["Project start date", fmtDate(header.startDate), "", "Project completion date", fmtDate(header.completionDate), "", "No of days remaining", daysRemaining ?? ""],
       ["Overall delayed days", totalDelay],
       [],
-      ["BOQ No", "Activity No", "Description of Activity", "Dependency By", "Dependency Start Date", "Dependency Target Date", "Material Lead Days", "Material Lead Date", "Material Delivery Date", "Activity Duration (Days)", "Planned date", "", "Actual", "", "Status", "", "Remarks"],
-      ["", "", "", "", "", "", "", "", "", "", "Start Date", "Finish Date", "Started Date", "Finished Date", "Completed", "Not Completed", ""],
+      ["BOQ No", "Activity No", "Description of Activity", "Dependency By", "Dependency Start Date", "Dependency Target Date", "Material Lead Days", "Material Delivery Date", "Activity Duration (Days)", "Planned date", "", "Actual", "", "Status", "", "Remarks"],
+      ["", "", "", "", "", "", "", "", "", "Start Date", "Finish Date", "Started Date", "Finished Date", "Completed", "Not Completed", ""],
     ];
     groups.forEach(g => g.rows.forEach(r => H.push([
       r.boqNo, serialByKey[r.key], r.description, r.dependency,
-      fmtDate(r.dependencyStartDate), fmtDate(r.dependencyTargetDate), r.materialLeadDays, fmtDate(r.materialLeadDate), fmtDate(r.materialDeliveryDate), r.durationDays,
+      fmtDate(r.dependencyStartDate), fmtDate(r.dependencyTargetDate), r.materialLeadDays, fmtDate(r.materialDeliveryDate), r.durationDays,
       fmtDate(r.plannedStart), fmtDate(r.plannedFinish), fmtDate(r.actualStart), fmtDate(r.actualFinish),
       rowState(r, today) === "DONE" ? "Completed" : rowState(r, today) === "LATE" ? "Completed" : "", rowState(r, today) === "OVERDUE" ? "Not Completed" : "", r.remarks,
     ])));
     const ws = XLSX.utils.aoa_to_sheet(H);
     const m = (r1, c1, r2, c2) => ({ s: { r: r1, c: c1 }, e: { r: r2, c: c2 } });
     ws["!merges"] = [
-      m(4, 0, 5, 0), m(4, 1, 5, 1), m(4, 2, 5, 2), m(4, 3, 5, 3), m(4, 4, 5, 4), m(4, 5, 5, 5), m(4, 6, 5, 6), m(4, 7, 5, 7), m(4, 8, 5, 8), m(4, 9, 5, 9),
-      m(4, 10, 4, 11), m(4, 12, 4, 13), m(4, 14, 4, 15), m(4, 16, 5, 16),
+      m(4, 0, 5, 0), m(4, 1, 5, 1), m(4, 2, 5, 2), m(4, 3, 5, 3), m(4, 4, 5, 4), m(4, 5, 5, 5), m(4, 6, 5, 6), m(4, 7, 5, 7), m(4, 8, 5, 8),
+      m(4, 9, 4, 10), m(4, 11, 4, 12), m(4, 13, 4, 14), m(4, 15, 5, 15),
     ];
-    ws["!cols"] = [10, 7, 36, 14, 16, 16, 12, 16, 16, 10, 13, 13, 13, 13, 11, 13, 30].map(w => ({ wch: w }));
+    ws["!cols"] = [10, 7, 36, 14, 16, 16, 12, 16, 10, 13, 13, 13, 13, 11, 13, 30].map(w => ({ wch: w }));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Schedule");
     XLSX.writeFile(wb, `${project.name.replace(/[^\w\- ]+/g, "")} - Schedule.xlsx`);
@@ -1045,8 +1045,8 @@ export default function ProjectPlanning({ project, user, boqItems, boqLoading, h
         </div>
       ) : (
         <div ref={tableScrollRef} onScroll={onTableScroll} style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, overflow: "auto", maxHeight: compact ? "calc(100vh - 80px)" : "calc(100vh - 120px)" }} className="pp-scroll">
-          <table className="pp-table" style={{ borderCollapse: "collapse", width: "100%", minWidth: 1468, tableLayout: "fixed" }}>
-            <colgroup><col style={{ width: 64 }} /><col style={{ width: 48 }} /><col style={{ width: 130 }} /><col style={{ width: 126 }} /><col style={{ width: 88 }} /><col style={{ width: 88 }} /><col style={{ width: 52 }} /><col style={{ width: 74 }} /><col style={{ width: 74 }} /><col style={{ width: 56 }} /><col style={{ width: 74 }} /><col style={{ width: 74 }} /><col style={{ width: 74 }} /><col style={{ width: 74 }} /><col style={{ width: 84 }} /><col style={{ width: 92 }} /><col style={{ width: 120 }} /><col style={{ width: 96 }} /></colgroup>
+          <table className="pp-table" style={{ borderCollapse: "collapse", width: "100%", minWidth: 1394, tableLayout: "fixed" }}>
+            <colgroup><col style={{ width: 64 }} /><col style={{ width: 48 }} /><col style={{ width: 130 }} /><col style={{ width: 126 }} /><col style={{ width: 88 }} /><col style={{ width: 88 }} /><col style={{ width: 52 }} /><col style={{ width: 74 }} /><col style={{ width: 56 }} /><col style={{ width: 74 }} /><col style={{ width: 74 }} /><col style={{ width: 74 }} /><col style={{ width: 74 }} /><col style={{ width: 84 }} /><col style={{ width: 92 }} /><col style={{ width: 120 }} /><col style={{ width: 96 }} /></colgroup>
                         <thead style={{ position: "sticky", top: 0, zIndex: 5 }}>
               <tr>
                 <th rowSpan={2} style={{ ...th }}>BOQ No</th>
@@ -1056,7 +1056,6 @@ export default function ProjectPlanning({ project, user, boqItems, boqLoading, h
                 <th rowSpan={2} style={{ ...th }}>Dependency Start Date</th>
                 <th rowSpan={2} style={{ ...th }}>Dependency Target Date</th>
                 <th rowSpan={2} style={{ ...th }}>Material Lead Days</th>
-                <th rowSpan={2} style={{ ...th }}>Material Lead Date</th>
                 <th rowSpan={2} style={{ ...th }}>Material Delivery Date</th>
                 <th rowSpan={2} style={{ ...th }}>Activity Duration (Days)</th>
                 <th colSpan={2} style={th}>Planned date</th>
@@ -1124,7 +1123,6 @@ export default function ProjectPlanning({ project, user, boqItems, boqLoading, h
                         <td style={td}><DateCell value={r.dependencyStartDate} onChange={v => updateRow(r.key, "dependencyStartDate", v)} /></td>
                         <td style={td}><DateCell value={r.dependencyTargetDate} onChange={v => updateRow(r.key, "dependencyTargetDate", v)} /></td>
                         <td style={td}><input type="number" min={0} style={cellInp} value={r.materialLeadDays} onChange={e => updateRow(r.key, "materialLeadDays", e.target.value)} /></td>
-                        <td style={td}><DateCell value={r.materialLeadDate} onChange={v => updateRow(r.key, "materialLeadDate", v)} /></td>
                         <td style={td}><DateCell value={r.materialDeliveryDate} onChange={v => updateRow(r.key, "materialDeliveryDate", v)} /></td>
                         <td style={td}><input type="number" min={1} style={cellInp} value={r.durationDays} onChange={e => updateRow(r.key, "durationDays", e.target.value)} /></td>
                         <td style={td}><DateCell value={r.plannedStart} onChange={v => updateRow(r.key, "plannedStart", v)} /></td>
