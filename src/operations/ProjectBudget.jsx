@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import * as XLSX from "xlsx";
-import { Plus, Save, Download, ClipboardList, Trash2, Wallet } from "lucide-react";
+import { Plus, Save, Download, Trash2, Wallet } from "lucide-react";
 import { getProjectBudget, saveProjectBudget } from "./operationsApi";
 
 // Who can open a project's Budget tab (CEO, VP, OH, Planning, Admin/Accounts — per "Budget sheet format.xlsx").
@@ -38,6 +38,22 @@ function toServer(row) {
   NUM_FIELDS.forEach(f => { out[f] = num(row[f]); });
   return out;
 }
+// The budget follows the project's BOQ: every BOQ item with a quantity is a row (in BOQ order), its BOQ No /
+// description / unit / qty always taken from the BOQ; saved rates are matched back to it by BOQ No. Rows not
+// in the BOQ (added by hand, or whose item left the BOQ) follow underneath and stay fully editable.
+const normNo = (s) => String(s || "").trim().toLowerCase();
+function syncWithBoq(rows, boqItems) {
+  const items = (boqItems || []).filter(g => g.label && g.qty != null);
+  if (!items.length) return rows.map(r => (r.fromBoq ? { ...r, fromBoq: false } : r));
+  const pool = [...rows];
+  const fromBoq = items.map(g => {
+    const i = pool.findIndex(r => normNo(r.boqNo) === normNo(g.label));
+    const base = i >= 0 ? pool.splice(i, 1)[0] : blankRow();
+    return { ...base, fromBoq: true, boqNo: String(g.label), description: g.description || "", unit: g.unit || "", qty: toStr(g.qty) };
+  });
+  return [...fromBoq, ...pool.map(r => ({ ...r, fromBoq: false }))];
+}
+
 const blankRow = (extra = {}) => ({ _key: newKey(), id: null, boqNo: "", description: "", unit: "", ...Object.fromEntries(NUM_FIELDS.map(f => [f, ""])), ...extra });
 
 export default function ProjectBudget({ project, boqItems = [], boqLoading, hasBoq, onGoToBoq, onDirtyChange }) {
@@ -52,10 +68,13 @@ export default function ProjectBudget({ project, boqItems = [], boqLoading, hasB
   useEffect(() => {
     setLoading(true); setLoadError("");
     getProjectBudget(project.id)
-      .then(lines => { setRows(lines.map(fromServer)); setDirty(false); })
+      .then(lines => { setRows(syncWithBoq(lines.map(fromServer), boqItems)); setDirty(false); })
       .catch(e => setLoadError(e?.response?.data?.message || "Couldn't load the budget."))
       .finally(() => setLoading(false));
   }, [project.id]);
+
+  // The BOQ loads (or is replaced) separately — fold it in whenever it changes. Not an edit, so not "unsaved".
+  useEffect(() => { if (!boqLoading) setRows(rs => syncWithBoq(rs, boqItems)); }, [boqItems, boqLoading]);
 
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty]);
   useEffect(() => {
@@ -70,23 +89,13 @@ export default function ProjectBudget({ project, boqItems = [], boqLoading, hasB
   const remove = (key) => { setRows(rs => rs.filter(r => r._key !== key)); touch(); };
   const addRow = () => { setRows(rs => [...rs, blankRow()]); touch(); };
 
-  // Adds every BOQ line item with a quantity that isn't on the budget yet (matched by BOQ No).
-  const importFromBoq = () => {
-    const have = new Set(rows.map(r => r.boqNo.trim().toLowerCase()).filter(Boolean));
-    const fresh = boqItems.filter(g => g.label && g.qty != null && !have.has(String(g.label).trim().toLowerCase()));
-    if (!fresh.length) { setInfo("Every BOQ item with a quantity is already on the budget."); return; }
-    setRows(rs => [...rs, ...fresh.map(g => blankRow({ boqNo: String(g.label), description: g.description || "", unit: g.unit || "", qty: toStr(g.qty) }))]);
-    touch();
-    setInfo(`Added ${fresh.length} BOQ item${fresh.length === 1 ? "" : "s"} — enter their rates, then save.`);
-  };
-
   const save = async () => {
     const bad = rows.find(r => NUM_FIELDS.some(f => r[f] !== "" && num(r[f]) == null));
     if (bad) { setSaveState("error"); setSaveError(`BOQ ${bad.boqNo || "(blank)"}: quantities and rates must be numbers.`); return; }
     setSaveState("saving"); setSaveError("");
     try {
       const saved = await saveProjectBudget(project.id, rows.map(toServer));
-      setRows(saved.map(fromServer));
+      setRows(syncWithBoq(saved.map(fromServer), boqItems));
       setDirty(false);
       setSaveState("saved");
     } catch (e) {
@@ -153,11 +162,7 @@ export default function ProjectBudget({ project, boqItems = [], boqLoading, hasB
 
       {/* ── Toolbar ── */}
       <div className="pp-toolbar" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
-        <button onClick={importFromBoq} disabled={!hasBoq || boqLoading} title={!hasBoq ? "Upload this project's BOQ in the BOQ tab first" : "Add BOQ items (BOQ No, description, unit, qty) that aren't on the budget yet"}
-          style={btn(!hasBoq || boqLoading ? "disabled" : "secondary")}>
-          <ClipboardList size={15} /> Import from BOQ
-        </button>
-        <button onClick={addRow} style={btn("secondary")}><Plus size={15} /> Add row</button>
+        <button onClick={addRow} title="Add an item that isn't in the BOQ" style={btn("secondary")}><Plus size={15} /> Add row</button>
         <button onClick={exportExcel} disabled={!rows.length} style={btn(rows.length ? "secondary" : "disabled")}><Download size={15} /> Export Excel</button>
         {info && <span style={{ fontSize: "var(--hz-text-xs)", color: "var(--hz-muted)" }}>{info}</span>}
         <div className="pp-spacer" style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
@@ -172,9 +177,9 @@ export default function ProjectBudget({ project, boqItems = [], boqLoading, hasB
 
       {!hasBoq && !boqLoading && (
         <div style={{ background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 10, padding: "10px 14px", fontSize: "var(--hz-text-sm)", color: "#92400e", marginBottom: 12 }}>
-          This project has no BOQ yet — add rows by hand{onGoToBoq
+          This project has no BOQ yet, so the budget has no BOQ items — add rows by hand{onGoToBoq
             ? <>, or <button onClick={onGoToBoq} style={btn("link")}>upload the BOQ</button> to import its items.</>
-            : ". Its items can be imported once Operations uploads the BOQ."}
+            : ". BOQ items appear here automatically once Operations uploads the BOQ."}
         </div>
       )}
 
@@ -182,7 +187,7 @@ export default function ProjectBudget({ project, boqItems = [], boqLoading, hasB
         <div style={{ background: "#fff", border: "1px dashed #cbd5e1", borderRadius: 12, padding: "40px 20px", textAlign: "center", color: "var(--hz-muted)", fontSize: "var(--hz-text-sm)" }}>
           <Wallet size={28} style={{ color: "#94a3b8", marginBottom: 8 }} />
           <div style={{ fontWeight: 700, color: "var(--hz-ink)", marginBottom: 4 }}>No budget yet</div>
-          Import the BOQ items or add rows, then enter planned and actual rates for material, labour and sub-contract.
+          {boqLoading ? "Loading the BOQ…" : "BOQ items appear here automatically. Add rows for anything outside the BOQ, then enter planned and actual rates."}
         </div>
       ) : (
         <div className="pp-scroll" style={{ background: "#fff", border: GRID, borderRadius: 10, overflowX: "auto" }}>
@@ -210,12 +215,21 @@ export default function ProjectBudget({ project, boqItems = [], boqLoading, hasB
             <tbody>
               {rows.map(r => (
                 <tr key={r._key} className="bud-row">
+                  {r.fromBoq ? (<>
+                    <td style={{ ...td, ...fixed, textAlign: "center", fontWeight: 600 }}>{r.boqNo}</td>
+                    <td style={{ ...td, ...fixed, minWidth: 260 }} title={r.description}>
+                      <div style={{ display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden", whiteSpace: "pre-line", lineHeight: 1.4 }}>{r.description || "—"}</div>
+                    </td>
+                    <td style={{ ...td, ...fixed, textAlign: "center" }}>{r.unit}</td>
+                    <td style={{ ...td, ...fixed, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{r.qty}</td>
+                  </>) : (<>
                   <td style={td}><input className="bud-cell" value={r.boqNo} onChange={e => update(r._key, "boqNo", e.target.value)} style={{ ...inp, textAlign: "center" }} aria-label="BOQ No" /></td>
                   <td style={td}><textarea className="bud-cell" value={r.description} onChange={e => update(r._key, "description", e.target.value)}
                     rows={Math.min(4, Math.max(1, Math.ceil((r.description || "").length / 60), (r.description || "").split("\n").length))}
                     style={{ ...inp, minWidth: 260, resize: "none", textAlign: "left", lineHeight: 1.4 }} aria-label="Description of work" /></td>
                   <td style={td}><input className="bud-cell" value={r.unit} onChange={e => update(r._key, "unit", e.target.value)} style={{ ...inp, textAlign: "center" }} aria-label="Unit" /></td>
                   <td style={td}><input className={`bud-cell${r.qty !== "" && num(r.qty) == null ? " bad" : ""}`} inputMode="decimal" value={r.qty} onChange={e => update(r._key, "qty", e.target.value)} style={inp} aria-label="Qty" /></td>
+                  </>)}
                   {PHASES.flatMap(p => HEADS.flatMap(h => {
                     const f = `${p.key}${h.key}Rate`;
                     const a = amount(r, p.key, h.key);
@@ -227,7 +241,7 @@ export default function ProjectBudget({ project, boqItems = [], boqLoading, hasB
                     ];
                   }))}
                   <td style={{ ...td, textAlign: "center", verticalAlign: "middle" }}>
-                    <button onClick={() => remove(r._key)} aria-label="Remove row" title="Remove row" style={{ border: "none", background: "none", color: "#94a3b8", cursor: "pointer", padding: 4 }}><Trash2 size={15} /></button>
+                    {!r.fromBoq && <button onClick={() => remove(r._key)} aria-label="Remove row" title="Remove row" style={{ border: "none", background: "none", color: "#94a3b8", cursor: "pointer", padding: 4 }}><Trash2 size={15} /></button>}
                   </td>
                 </tr>
               ))}
@@ -249,6 +263,8 @@ export default function ProjectBudget({ project, boqItems = [], boqLoading, hasB
   );
 }
 
+// BOQ-sourced cells: read-only text, lightly tinted so they read as "from the BOQ".
+const fixed = { padding: "7px 8px", color: "var(--hz-ink)", background: "#fafafa" };
 export const card = { background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, padding: "14px 16px" };
 export const cardLabel = { fontSize: "var(--hz-text-xs)", fontWeight: 700, color: "var(--hz-ink-2)", textTransform: "uppercase", letterSpacing: 0.3 };
 export const cardValue = { fontSize: 24, fontWeight: 800, margin: "4px 0 2px", fontVariantNumeric: "tabular-nums" };
