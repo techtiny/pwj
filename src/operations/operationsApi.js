@@ -99,6 +99,35 @@ export async function saveProjectSchedule(projectId, schedule) {
   return res.data?.data;
 }
 
+// ── Project Budget (planned vs actual Material / Labour / Sub-contract) ─────────
+// Confidential, so the backend checks the caller's session token + role.
+function sessionHeaders() {
+  try { const t = JSON.parse(localStorage.getItem('pwj_user'))?.token; return t ? { 'X-Session-Token': t } : {}; } catch { return {}; }
+}
+
+export async function getProjectBudget(projectId) {
+  const res = await axios.get(`${PROJECTS_BASE}/${projectId}/budget`, { headers: sessionHeaders() });
+  return res.data?.data || [];
+}
+
+// lines = [{ id?, boqNo, description, unit, qty, plannedMaterialRate, ... }] — saved whole, like the schedule.
+export async function saveProjectBudget(projectId, lines) {
+  const res = await axios.put(`${PROJECTS_BASE}/${projectId}/budget`, lines, { headers: sessionHeaders() });
+  return res.data?.data || [];
+}
+
+// ── Cash Flow (weekly planned outflow per Project Planning activity) ───────────
+// entries = [{ activityId, weekStart: "YYYY-MM-DD" (a Monday), material, labour, subcon }] — saved whole.
+export async function getProjectCashFlow(projectId) {
+  const res = await axios.get(`${PROJECTS_BASE}/${projectId}/cashflow`, { headers: sessionHeaders() });
+  return res.data?.data || [];
+}
+
+export async function saveProjectCashFlow(projectId, entries) {
+  const res = await axios.put(`${PROJECTS_BASE}/${projectId}/cashflow`, entries, { headers: sessionHeaders() });
+  return res.data?.data || [];
+}
+
 // Schedule revisions (Rev 0, Rev 1, …): frozen copies of the saved schedule.
 export async function getScheduleRevisions(projectId) {
   const res = await axios.get(`${PROJECTS_BASE}/${projectId}/schedule/revisions`);

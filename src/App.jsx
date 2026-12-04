@@ -494,7 +494,7 @@ const MODULE_ROLES = {
   projects:   ["ADMIN", "VP", "OH", "CEO", "PROJECT_MANAGER"],
   account:    ["ADMIN", "VP", "OH", "CEO", "PROJECT_MANAGER", "PROCUREMENT", "PROCUREMENT_ENGINEER"], // Procurement roles only get Send for Payment → Vendor Payments (read-only)
   sales:      ["ADMIN", "OH", "VP", "CEO", "BILLING_ENGINEER", "COSTING_PLANNING_ENGINEER"],
-  operations: ["OH", "VP", "CEO", "ENGINEER", "COSTING_PLANNING_ENGINEER", "BILLING_ENGINEER"], // engineers raise PRs + Additional Items (the latter need OH approval)
+  operations: ["OH", "VP", "CEO", "ENGINEER", "COSTING_PLANNING_ENGINEER", "BILLING_ENGINEER", "ADMIN"], // engineers raise PRs + Additional Items (the latter need OH approval); ADMIN (accounts) sees only each project's Budget tab
   bugs:       ["ADMIN", "VP", "OH", "CEO"],
 };
 const canOpenModule = (key, role) => !MODULE_ROLES[key] || MODULE_ROLES[key].includes(role);

@@ -1,12 +1,14 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import * as XLSX from "xlsx";
-import { Check, Upload, FileSpreadsheet, TrendingUp, ClipboardList, ChevronLeft, Search, CalendarClock, FolderKanban, GanttChartSquare } from "lucide-react";
+import { Check, Upload, FileSpreadsheet, TrendingUp, ClipboardList, ChevronLeft, Search, CalendarClock, FolderKanban, GanttChartSquare, Wallet, Banknote } from "lucide-react";
 import {
   getEligibleForAccountsProjects,
   uploadDocument, saveProjectBoq, saveAdditionalItems, fetchStoredFile,
   saveProjectType, PROJECT_TYPES,
 } from "./operationsApi";
 import ProjectPlanning, { PlanningDashboard, ScheduleChart } from "./ProjectPlanning";
+import ProjectBudget, { BUDGET_ROLES } from "./ProjectBudget";
+import ProjectCashFlow from "./ProjectCashFlow";
 import NavBar from "../NavBar";
 import { getRecentEntries } from "./operationsApi";
 import { DeleteBtn, ApproveBtn, RejectBtn } from "../ActionButtons";
@@ -248,7 +250,14 @@ export async function loadBoqRequested(projectName) {
 const AI_RAISER_ROLES = ["ENGINEER", "COSTING_PLANNING_ENGINEER", "BILLING_ENGINEER"];
 const aiStatus = (it) => it.approvalStatus || "APPROVED";
 
+// Roles with the full Operations project view (Dashboard / BOQ / Project Planning). Anyone else who reaches the module
+// (e.g. ADMIN, for budgets) only gets the Budget tab.
+const OPS_FULL_ROLES = ["OH", "VP", "CEO", "ENGINEER", "COSTING_PLANNING_ENGINEER", "BILLING_ENGINEER"];
+
 export default function OperationsSection({ user, onCreateFromBOQ }) {
+  const canBudget = BUDGET_ROLES.includes(user?.role);
+  const budgetOnly = !OPS_FULL_ROLES.includes(user?.role);
+  const homeTab = budgetOnly ? "budget" : "dashboard";
   const [dashFrom, setDashFrom] = useState("");
   const [dashTo, setDashTo] = useState("");
   const dashInp = { border: "1px solid #cbd5e1", borderRadius: 8, padding: "6px 9px", fontSize: "var(--hz-text-sm)", fontFamily: "inherit", background: "#fff" };
@@ -288,10 +297,18 @@ export default function OperationsSection({ user, onCreateFromBOQ }) {
   };
 
   const [planningDirty, setPlanningDirty] = useState(false);
-  const openProject = (project) => { setScheduleRev(""); setTab("dashboard"); setPlanningDirty(false); setSelectedProject(project); };
+  const [budgetDirty, setBudgetDirty] = useState(false);
+  const [budgetMounted, setBudgetMounted] = useState(false); // Budget stays mounted once opened, so unsaved edits survive a tab switch
+  const [cashDirty, setCashDirty] = useState(false);
+  const [cashMounted, setCashMounted] = useState(false);
+  useEffect(() => { if (tab === "budget") setBudgetMounted(true); if (tab === "cashflow") setCashMounted(true); }, [tab]);
+  const resetMoneyTabs = () => { setBudgetDirty(false); setBudgetMounted(false); setCashDirty(false); setCashMounted(false); };
+  const openProject = (project) => { setScheduleRev(""); setTab(homeTab); setPlanningDirty(false); resetMoneyTabs(); setSelectedProject(project); };
   const closeProject = () => {
     if (planningDirty && !window.confirm("The project schedule has unsaved changes. Leave without saving?")) return;
-    setPlanningDirty(false); setSelectedProject(null); resetBOQ(); setScheduleRev(""); setTab("dashboard");
+    if (budgetDirty && !window.confirm("The project budget has unsaved changes. Leave without saving?")) return;
+    if (cashDirty && !window.confirm("The cash flow has unsaved changes. Leave without saving?")) return;
+    setPlanningDirty(false); resetMoneyTabs(); setSelectedProject(null); resetBOQ(); setScheduleRev(""); setTab(homeTab);
   };
 
   const filteredProjects = useMemo(() => {
@@ -784,10 +801,39 @@ export default function OperationsSection({ user, onCreateFromBOQ }) {
 
       {/* Sub-tabs */}
       <NavBar variant="inline" ariaLabel="Project menu" active={tab} onChange={setTab} items={[
-        { key: "dashboard", label: "Dashboard", icon: TrendingUp },
-        { key: "boq", label: "BOQ", icon: ClipboardList },
-        { key: "planning", label: "Project Planning", icon: CalendarClock },
+        ...(budgetOnly ? [] : [
+          { key: "dashboard", label: "Dashboard", icon: TrendingUp },
+          { key: "boq", label: "BOQ", icon: ClipboardList },
+          { key: "planning", label: "Project Planning", icon: CalendarClock },
+        ]),
+        ...(canBudget ? [{ key: "budget", label: "Budget", icon: Wallet }, { key: "cashflow", label: "Cash Flow", icon: Banknote }] : []),
       ]} />
+
+      {canBudget && cashMounted && (
+        <div style={{ display: tab === "cashflow" ? "block" : "none" }}>
+          <ProjectCashFlow
+            key={`cash-${selectedProject.id}`}
+            project={selectedProject}
+            active={tab === "cashflow"}
+            onDirtyChange={setCashDirty}
+            onGoToPlanning={budgetOnly ? undefined : () => setTab("planning")}
+          />
+        </div>
+      )}
+
+      {canBudget && budgetMounted && (
+        <div style={{ display: tab === "budget" ? "block" : "none" }}>
+          <ProjectBudget
+            key={`budget-${selectedProject.id}`}
+            project={selectedProject}
+            boqItems={groups}
+            boqLoading={loadingStoredBoq}
+            hasBoq={!!fileName}
+            onGoToBoq={budgetOnly ? undefined : () => setTab("boq")}
+            onDirtyChange={setBudgetDirty}
+          />
+        </div>
+      )}
 
       {tab === "boq" && (
         <BOQWorkspace
@@ -853,7 +899,7 @@ export default function OperationsSection({ user, onCreateFromBOQ }) {
         </div>
       )}
 
-      <div style={{ display: tab === "planning" && planView === "table" ? "block" : "none" }}>
+      {!budgetOnly && <div style={{ display: tab === "planning" && planView === "table" ? "block" : "none" }}>
         <ProjectPlanning
           key={selectedProject.id}
           project={selectedProject}
@@ -866,7 +912,7 @@ export default function OperationsSection({ user, onCreateFromBOQ }) {
           viewRev={scheduleRev}
           setViewRev={setScheduleRev}
         />
-      </div>
+      </div>}
 
       {tab === "planning" && planView === "chart" && <ScheduleChart key={`chart-${selectedProject.id}`} project={selectedProject} user={user} viewRev={scheduleRev} setViewRev={setScheduleRev} />}
 

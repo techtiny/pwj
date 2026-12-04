@@ -1,0 +1,271 @@
+import { useState, useEffect, useMemo } from "react";
+import * as XLSX from "xlsx";
+import { Plus, Save, Download, ClipboardList, Trash2, Wallet } from "lucide-react";
+import { getProjectBudget, saveProjectBudget } from "./operationsApi";
+
+// Who can open a project's Budget tab (CEO, VP, OH, Planning, Admin/Accounts — per "Budget sheet format.xlsx").
+// The backend enforces the same list: keep in sync with AppUser.BUDGET_ROLES.
+export const BUDGET_ROLES = ["CEO", "VP", "OH", "ADMIN", "COSTING_PLANNING_ENGINEER"];
+
+// The three cost heads of the sheet, each with a Planned and an Actual rate. Amount = Qty × Rate.
+const HEADS = [
+  { key: "Material", label: "For Material" },
+  { key: "Labour",   label: "For Labour" },
+  { key: "Subcon",   label: "For Sub-contract" },
+];
+const PHASES = [
+  { key: "planned", label: "Planned", bg: "#eff6ff", fg: "#1d4ed8", border: "#bfdbfe" },
+  { key: "actual",  label: "Actual",  bg: "#f0fdf4", fg: "#15803d", border: "#bbf7d0" },
+];
+const NUM_FIELDS = ["qty", ...PHASES.flatMap(p => HEADS.map(h => `${p.key}${h.key}Rate`))];
+
+let keySeq = 0;
+const newKey = () => `b${++keySeq}`;
+const toStr = (v) => (v === null || v === undefined ? "" : String(v));
+const num = (v) => { if (v === "" || v === null || v === undefined) return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
+const round2 = (n) => Math.round(n * 100) / 100;
+const amount = (row, phase, head) => { const q = num(row.qty), r = num(row[`${phase}${head}Rate`]); return q == null || r == null ? null : round2(q * r); };
+const inr = (n) => (n == null ? "" : n.toLocaleString("en-IN", { maximumFractionDigits: 2 }));
+const inrFull = (n) => `₹${(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+
+function fromServer(line) {
+  const r = { _key: newKey(), id: line.id, boqNo: line.boqNo || "", description: line.description || "", unit: line.unit || "" };
+  NUM_FIELDS.forEach(f => { r[f] = toStr(line[f]); });
+  return r;
+}
+function toServer(row) {
+  const out = { id: row.id ?? null, boqNo: row.boqNo, description: row.description, unit: row.unit };
+  NUM_FIELDS.forEach(f => { out[f] = num(row[f]); });
+  return out;
+}
+const blankRow = (extra = {}) => ({ _key: newKey(), id: null, boqNo: "", description: "", unit: "", ...Object.fromEntries(NUM_FIELDS.map(f => [f, ""])), ...extra });
+
+export default function ProjectBudget({ project, boqItems = [], boqLoading, hasBoq, onGoToBoq, onDirtyChange }) {
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [dirty, setDirty] = useState(false);
+  const [saveState, setSaveState] = useState(""); // "", "saving", "saved", "error"
+  const [saveError, setSaveError] = useState("");
+  const [info, setInfo] = useState("");
+
+  useEffect(() => {
+    setLoading(true); setLoadError("");
+    getProjectBudget(project.id)
+      .then(lines => { setRows(lines.map(fromServer)); setDirty(false); })
+      .catch(e => setLoadError(e?.response?.data?.message || "Couldn't load the budget."))
+      .finally(() => setLoading(false));
+  }, [project.id]);
+
+  useEffect(() => { onDirtyChange?.(dirty); }, [dirty]);
+  useEffect(() => {
+    if (!dirty) return;
+    const h = (e) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", h);
+    return () => window.removeEventListener("beforeunload", h);
+  }, [dirty]);
+
+  const touch = () => { setDirty(true); setInfo(""); if (saveState === "saved") setSaveState(""); };
+  const update = (key, field, value) => { setRows(rs => rs.map(r => (r._key === key ? { ...r, [field]: value } : r))); touch(); };
+  const remove = (key) => { setRows(rs => rs.filter(r => r._key !== key)); touch(); };
+  const addRow = () => { setRows(rs => [...rs, blankRow()]); touch(); };
+
+  // Adds every BOQ line item with a quantity that isn't on the budget yet (matched by BOQ No).
+  const importFromBoq = () => {
+    const have = new Set(rows.map(r => r.boqNo.trim().toLowerCase()).filter(Boolean));
+    const fresh = boqItems.filter(g => g.label && g.qty != null && !have.has(String(g.label).trim().toLowerCase()));
+    if (!fresh.length) { setInfo("Every BOQ item with a quantity is already on the budget."); return; }
+    setRows(rs => [...rs, ...fresh.map(g => blankRow({ boqNo: String(g.label), description: g.description || "", unit: g.unit || "", qty: toStr(g.qty) }))]);
+    touch();
+    setInfo(`Added ${fresh.length} BOQ item${fresh.length === 1 ? "" : "s"} — enter their rates, then save.`);
+  };
+
+  const save = async () => {
+    const bad = rows.find(r => NUM_FIELDS.some(f => r[f] !== "" && num(r[f]) == null));
+    if (bad) { setSaveState("error"); setSaveError(`BOQ ${bad.boqNo || "(blank)"}: quantities and rates must be numbers.`); return; }
+    setSaveState("saving"); setSaveError("");
+    try {
+      const saved = await saveProjectBudget(project.id, rows.map(toServer));
+      setRows(saved.map(fromServer));
+      setDirty(false);
+      setSaveState("saved");
+    } catch (e) {
+      setSaveState("error");
+      setSaveError(e?.response?.data?.message || "Couldn't save the budget. Your changes are still here — try again.");
+    }
+  };
+
+  // Totals per phase × head, plus each phase's grand total.
+  const totals = useMemo(() => {
+    const t = {};
+    PHASES.forEach(p => {
+      t[p.key] = { total: 0 };
+      HEADS.forEach(h => {
+        const s = rows.reduce((acc, r) => acc + (amount(r, p.key, h.key) || 0), 0);
+        t[p.key][h.key] = round2(s);
+        t[p.key].total = round2(t[p.key].total + s);
+      });
+    });
+    return t;
+  }, [rows]);
+
+  const exportExcel = () => {
+    const title = [`Budget — ${project.name}`];
+    const r2 = ["", "", "", "", "Planned", "", "", "", "", "", "Actual"];
+    const r3 = ["BOQ No", "Description of work", "Unit", "Qty", ...PHASES.flatMap(() => HEADS.flatMap(h => [h.label, ""]))];
+    const r4 = ["", "", "", "", ...PHASES.flatMap(() => HEADS.flatMap(() => ["Rate", "Amount"]))];
+    const body = rows.map(r => [r.boqNo, r.description, r.unit, num(r.qty) ?? "",
+      ...PHASES.flatMap(p => HEADS.flatMap(h => [num(r[`${p.key}${h.key}Rate`]) ?? "", amount(r, p.key, h.key) ?? ""]))]);
+    const foot = ["", "Total", "", "", ...PHASES.flatMap(p => HEADS.flatMap(h => ["", totals[p.key][h.key]]))];
+    const ws = XLSX.utils.aoa_to_sheet([title, r2, r3, r4, ...body, foot]);
+    const m = (r1, c1, r2_, c2) => ({ s: { r: r1, c: c1 }, e: { r: r2_, c: c2 } });
+    ws["!merges"] = [m(0, 0, 0, 15), m(1, 4, 1, 9), m(1, 10, 1, 15),
+      m(2, 0, 3, 0), m(2, 1, 3, 1), m(2, 2, 3, 2), m(2, 3, 3, 3),
+      ...[4, 6, 8, 10, 12, 14].map(c => m(2, c, 2, c + 1))];
+    ws["!cols"] = [{ wch: 9 }, { wch: 50 }, { wch: 8 }, { wch: 9 }, ...Array(12).fill({ wch: 12 })];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Budget");
+    XLSX.writeFile(wb, `Budget - ${project.name}.xlsx`.replace(/[\\/:*?"<>|]/g, "-"));
+  };
+
+  if (loading) return <div style={{ padding: 30, color: "var(--hz-muted)", fontSize: "var(--hz-text-sm)" }}>Loading budget…</div>;
+  if (loadError) return <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 10, padding: "12px 14px", color: "#b91c1c", fontSize: "var(--hz-text-sm)" }}>{loadError}</div>;
+
+  const variance = round2(totals.actual.total - totals.planned.total);
+
+  return (
+    <div>
+      {/* ── Summary ── */}
+      <div className="pp-stats" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 14, marginBottom: 16 }}>
+        {PHASES.map(p => (
+          <div key={p.key} style={card}>
+            <div style={cardLabel}>{p.label} budget</div>
+            <div style={{ ...cardValue, color: p.fg }}>{inrFull(totals[p.key].total)}</div>
+            <div style={cardSub}>{HEADS.map(h => `${h.key === "Subcon" ? "Sub-con" : h.key} ${inrFull(totals[p.key][h.key])}`).join(" · ")}</div>
+          </div>
+        ))}
+        <div style={card}>
+          <div style={cardLabel}>Variance (Actual − Planned)</div>
+          <div style={{ ...cardValue, color: variance > 0 ? "var(--hz-danger, #b91c1c)" : "#15803d" }}>{variance > 0 ? "+" : variance < 0 ? "−" : ""}{inrFull(Math.abs(variance))}</div>
+          <div style={cardSub}>{variance > 0 ? "Over budget" : variance < 0 ? "Under budget" : "On budget"}</div>
+        </div>
+      </div>
+
+      {/* ── Toolbar ── */}
+      <div className="pp-toolbar" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
+        <button onClick={importFromBoq} disabled={!hasBoq || boqLoading} title={!hasBoq ? "Upload this project's BOQ in the BOQ tab first" : "Add BOQ items (BOQ No, description, unit, qty) that aren't on the budget yet"}
+          style={btn(!hasBoq || boqLoading ? "disabled" : "secondary")}>
+          <ClipboardList size={15} /> Import from BOQ
+        </button>
+        <button onClick={addRow} style={btn("secondary")}><Plus size={15} /> Add row</button>
+        <button onClick={exportExcel} disabled={!rows.length} style={btn(rows.length ? "secondary" : "disabled")}><Download size={15} /> Export Excel</button>
+        {info && <span style={{ fontSize: "var(--hz-text-xs)", color: "var(--hz-muted)" }}>{info}</span>}
+        <div className="pp-spacer" style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+          <span style={{ fontSize: "var(--hz-text-xs)", color: saveState === "error" ? "#b91c1c" : dirty ? "#b45309" : "var(--hz-muted)" }}>
+            {saveState === "saving" ? "Saving…" : saveState === "error" ? saveError : dirty ? "Unsaved changes" : saveState === "saved" ? "✓ Saved" : ""}
+          </span>
+          <button onClick={save} disabled={!dirty || saveState === "saving"} style={btn(!dirty || saveState === "saving" ? "disabled" : "primary")}>
+            <Save size={15} /> Save budget
+          </button>
+        </div>
+      </div>
+
+      {!hasBoq && !boqLoading && (
+        <div style={{ background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 10, padding: "10px 14px", fontSize: "var(--hz-text-sm)", color: "#92400e", marginBottom: 12 }}>
+          This project has no BOQ yet — add rows by hand{onGoToBoq
+            ? <>, or <button onClick={onGoToBoq} style={btn("link")}>upload the BOQ</button> to import its items.</>
+            : ". Its items can be imported once Operations uploads the BOQ."}
+        </div>
+      )}
+
+      {rows.length === 0 ? (
+        <div style={{ background: "#fff", border: "1px dashed #cbd5e1", borderRadius: 12, padding: "40px 20px", textAlign: "center", color: "var(--hz-muted)", fontSize: "var(--hz-text-sm)" }}>
+          <Wallet size={28} style={{ color: "#94a3b8", marginBottom: 8 }} />
+          <div style={{ fontWeight: 700, color: "var(--hz-ink)", marginBottom: 4 }}>No budget yet</div>
+          Import the BOQ items or add rows, then enter planned and actual rates for material, labour and sub-contract.
+        </div>
+      ) : (
+        <div className="pp-scroll" style={{ background: "#fff", border: GRID, borderRadius: 10, overflowX: "auto" }}>
+          <style>{CELL_CSS}</style>
+          <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 1500, fontSize: "var(--hz-text-sm)" }}>
+            <thead>
+              <tr>
+                <th rowSpan={3} style={{ ...th, width: 70 }}>BOQ No</th>
+                <th rowSpan={3} style={{ ...th, minWidth: 260, textAlign: "left" }}>Description of work</th>
+                <th rowSpan={3} style={{ ...th, width: 70 }}>Unit</th>
+                <th rowSpan={3} style={{ ...th, width: 80 }}>Qty</th>
+                {PHASES.map(p => <th key={p.key} colSpan={6} style={{ ...th, background: p.bg, color: p.fg, borderColor: p.border }}>{p.label}</th>)}
+                <th rowSpan={3} style={{ ...th, width: 40 }} aria-label="Remove" />
+              </tr>
+              <tr>
+                {PHASES.flatMap(p => HEADS.map(h => <th key={p.key + h.key} colSpan={2} style={{ ...th, background: p.bg, color: p.fg, borderColor: p.border }}>{h.label}</th>))}
+              </tr>
+              <tr>
+                {PHASES.flatMap(p => HEADS.flatMap(h => [
+                  <th key={p.key + h.key + "r"} style={{ ...th, background: p.bg, borderColor: p.border, fontWeight: 600 }}>Rate</th>,
+                  <th key={p.key + h.key + "a"} style={{ ...th, background: p.bg, borderColor: p.border, fontWeight: 600 }}>Amount</th>,
+                ]))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(r => (
+                <tr key={r._key} className="bud-row">
+                  <td style={td}><input className="bud-cell" value={r.boqNo} onChange={e => update(r._key, "boqNo", e.target.value)} style={{ ...inp, textAlign: "center" }} aria-label="BOQ No" /></td>
+                  <td style={td}><textarea className="bud-cell" value={r.description} onChange={e => update(r._key, "description", e.target.value)}
+                    rows={Math.min(4, Math.max(1, Math.ceil((r.description || "").length / 60), (r.description || "").split("\n").length))}
+                    style={{ ...inp, minWidth: 260, resize: "none", textAlign: "left", lineHeight: 1.4 }} aria-label="Description of work" /></td>
+                  <td style={td}><input className="bud-cell" value={r.unit} onChange={e => update(r._key, "unit", e.target.value)} style={{ ...inp, textAlign: "center" }} aria-label="Unit" /></td>
+                  <td style={td}><input className={`bud-cell${r.qty !== "" && num(r.qty) == null ? " bad" : ""}`} inputMode="decimal" value={r.qty} onChange={e => update(r._key, "qty", e.target.value)} style={inp} aria-label="Qty" /></td>
+                  {PHASES.flatMap(p => HEADS.flatMap(h => {
+                    const f = `${p.key}${h.key}Rate`;
+                    const a = amount(r, p.key, h.key);
+                    const over = p.key === "actual" && a != null && a > (amount(r, "planned", h.key) ?? 0);
+                    return [
+                      <td key={f} style={{ ...td, width: 90 }}><input className={`bud-cell${r[f] !== "" && num(r[f]) == null ? " bad" : ""}`} inputMode="decimal" value={r[f]} onChange={e => update(r._key, f, e.target.value)} style={inp} aria-label={`${p.label} ${h.label} rate`} /></td>,
+                      <td key={f + "a"} style={{ ...td, padding: "7px 8px", background: p.key === "planned" ? "#f8fbff" : "#f7fdf9", textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", color: over ? "#b91c1c" : "var(--hz-ink)", fontWeight: over ? 700 : 500 }}
+                        title={over ? "Actual is above the planned amount" : undefined}>{inr(a)}</td>,
+                    ];
+                  }))}
+                  <td style={{ ...td, textAlign: "center", verticalAlign: "middle" }}>
+                    <button onClick={() => remove(r._key)} aria-label="Remove row" title="Remove row" style={{ border: "none", background: "none", color: "#94a3b8", cursor: "pointer", padding: 4 }}><Trash2 size={15} /></button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colSpan={4} style={{ ...td, padding: "8px", fontWeight: 700, background: "#f8fafc", textAlign: "right" }}>Total</td>
+                {PHASES.flatMap(p => HEADS.flatMap(h => [
+                  <td key={p.key + h.key + "r"} style={{ ...td, background: "#f8fafc" }} />,
+                  <td key={p.key + h.key + "a"} style={{ ...td, padding: "8px", background: "#f8fafc", textAlign: "right", fontWeight: 700, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{inr(totals[p.key][h.key])}</td>,
+                ]))}
+                <td style={{ ...td, background: "#f8fafc" }} />
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export const card = { background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, padding: "14px 16px" };
+export const cardLabel = { fontSize: "var(--hz-text-xs)", fontWeight: 700, color: "var(--hz-ink-2)", textTransform: "uppercase", letterSpacing: 0.3 };
+export const cardValue = { fontSize: 24, fontWeight: 800, margin: "4px 0 2px", fontVariantNumeric: "tabular-nums" };
+export const cardSub = { fontSize: "var(--hz-text-xs)", color: "var(--hz-muted)" };
+export const GRID = "1px solid #cbd5e1";
+export const th = { padding: "7px 8px", border: GRID, background: "#f8fafc", fontSize: "var(--hz-text-xs)", fontWeight: 700, color: "var(--hz-ink-2)", textAlign: "center", whiteSpace: "nowrap" };
+export const td = { padding: 0, border: GRID, verticalAlign: "top" };
+// Spreadsheet-style cell: no box of its own — the grid line is the border; a teal outline shows the cell being edited.
+export const inp = { display: "block", width: "100%", border: "none", borderRadius: 0, padding: "7px 8px", fontSize: "var(--hz-text-sm)", fontFamily: "inherit", color: "var(--hz-ink)", textAlign: "right", boxSizing: "border-box", background: "transparent", outline: "none" };
+export const CELL_CSS = `.bud-cell:focus { box-shadow: inset 0 0 0 2px #0d9488; background: #f0fdfa; }
+.bud-cell.bad { background: #fef2f2; box-shadow: inset 0 0 0 1px #fca5a5; }
+.bud-row:hover td { background: #f8fafc; }`;
+
+export function btn(kind) {
+  const base = { display: "inline-flex", alignItems: "center", gap: 6, borderRadius: 8, padding: "8px 14px", fontSize: "var(--hz-text-sm)", fontWeight: 600, fontFamily: "inherit", cursor: "pointer", border: "1.5px solid transparent", whiteSpace: "nowrap" };
+  if (kind === "primary") return { ...base, background: "#0d9488", color: "var(--hz-on-dark)" };
+  if (kind === "secondary") return { ...base, background: "#fff", color: "var(--hz-ink)", borderColor: "#e2e8f0" };
+  if (kind === "link") return { ...base, padding: 0, border: "none", background: "none", color: "#0d9488" };
+  return { ...base, background: "#f1f5f9", color: "var(--hz-faint)", borderColor: "#e2e8f0", cursor: "not-allowed" };
+}
