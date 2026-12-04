@@ -558,25 +558,44 @@ export default function ProjectPlanning({ project, user, boqItems, boqLoading, h
   const toolbarRef = useRef(null);
   const lastScrollTop = useRef(0);
   const lockUntil = useRef(0);
+  const compactRef = useRef(false);
+  compactRef.current = compact;
+  const expand = () => {
+    if (!compactRef.current) return;
+    lockUntil.current = Date.now() + 500;
+    setCompact(false);
+    requestAnimationFrame(() => {
+      for (let el = toolbarRef.current?.parentElement; el; el = el.parentElement) {
+        if (el.scrollTop > 0) el.scrollTop = 0;
+      }
+      window.scrollTo(0, 0);
+    });
+  };
   const onTableScroll = (e) => {
     const top = e.currentTarget.scrollTop;
     const prev = lastScrollTop.current;
     lastScrollTop.current = top;
+    // Back at the first row always restores the header — even inside the lock window, since no further
+    // scroll event fires once the table is at the top and the header would otherwise stay hidden.
+    if (compact && top <= 0) { expand(); return; }
     if (Date.now() < lockUntil.current) return;
     if (!compact && top > 30 && top > prev) {
       lockUntil.current = Date.now() + 500;
       setCompact(true);
       requestAnimationFrame(() => toolbarRef.current?.scrollIntoView({ block: "start" }));
-    } else if (compact && (top <= 0 || top < prev - 2)) {
-      lockUntil.current = Date.now() + 500;
-      setCompact(false);
-      requestAnimationFrame(() => {
-        for (let el = toolbarRef.current?.parentElement; el; el = el.parentElement) {
-          if (el.scrollTop > 0) el.scrollTop = 0;
-        }
-        window.scrollTo(0, 0);
-      });
+      // If the table got back to the top while locked, restore the header once the lock ends.
+      setTimeout(() => { if ((tableScrollRef.current?.scrollTop ?? 1) <= 0) expand(); }, 520);
+    } else if (compact && top < prev - 2) {
+      expand();
     }
+  };
+  // Scrolling up (wheel / trackpad) while the table is already at its first row fires no scroll event — catch it here.
+  const onTableWheel = (e) => { if (compactRef.current && e.deltaY < 0 && e.currentTarget.scrollTop <= 0) expand(); };
+  const touchY = useRef(null);
+  const onTableTouchMove = (e) => {
+    const y = e.touches[0]?.clientY;
+    if (touchY.current != null && y - touchY.current > 8 && compactRef.current && e.currentTarget.scrollTop <= 0) expand();
+    touchY.current = y;
   };
   const [insertMenu, setInsertMenu] = useState(null); // { key, x, y } — row-level Insert menu
   const [insertAtKey, setInsertAtKey] = useState(null);
@@ -1044,7 +1063,7 @@ export default function ProjectPlanning({ project, user, boqItems, boqLoading, h
           </div>
         </div>
       ) : (
-        <div ref={tableScrollRef} onScroll={onTableScroll} style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, overflow: "auto", maxHeight: compact ? "calc(100vh - 80px)" : "calc(100vh - 120px)" }} className="pp-scroll">
+        <div ref={tableScrollRef} onScroll={onTableScroll} onWheel={onTableWheel} onTouchStart={e => { touchY.current = e.touches[0]?.clientY; }} onTouchMove={onTableTouchMove} style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, overflow: "auto", maxHeight: compact ? "calc(100vh - 80px)" : "calc(100vh - 120px)" }} className="pp-scroll">
           <table className="pp-table" style={{ borderCollapse: "collapse", width: "100%", minWidth: 1394, tableLayout: "fixed" }}>
             <colgroup><col style={{ width: 64 }} /><col style={{ width: 48 }} /><col style={{ width: 130 }} /><col style={{ width: 126 }} /><col style={{ width: 88 }} /><col style={{ width: 88 }} /><col style={{ width: 52 }} /><col style={{ width: 74 }} /><col style={{ width: 56 }} /><col style={{ width: 74 }} /><col style={{ width: 74 }} /><col style={{ width: 74 }} /><col style={{ width: 74 }} /><col style={{ width: 84 }} /><col style={{ width: 92 }} /><col style={{ width: 120 }} /><col style={{ width: 96 }} /></colgroup>
                         <thead style={{ position: "sticky", top: 0, zIndex: 5 }}>
