@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
 import * as XLSX from "xlsx";
-import { Save, Download, CalendarClock, AlertTriangle } from "lucide-react";
+import { Save, Download, CalendarClock, AlertTriangle, X } from "lucide-react";
 import { getProjectSchedule, getProjectCashFlow, saveProjectCashFlow, getProjectBudget } from "./operationsApi";
 import { card, cardLabel, cardValue, cardSub, GRID, th, td, inp, CELL_CSS, btn } from "./ProjectBudget";
 
@@ -34,6 +34,8 @@ export default function ProjectCashFlow({ project, active, onDirtyChange, onGoTo
   const [schedule, setSchedule] = useState(null);
   const [amounts, setAmounts] = useState({}); // "activityId|YYYY-MM-DD" -> { material, labour, subcon } (strings)
   const [budgetTotal, setBudgetTotal] = useState(null);
+  const [budgetLines, setBudgetLines] = useState([]);
+  const [editing, setEditing] = useState(null); // { activity, wk, weekNo } — the row whose pop-up is open
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [dirty, setDirty] = useState(false);
@@ -50,6 +52,7 @@ export default function ProjectCashFlow({ project, active, onDirtyChange, onGoTo
       .then(([sch, entries, budget]) => {
         setSchedule(sch || { activities: [] });
         setAmounts(toAmounts(entries));
+        if (budget) setBudgetLines(budget);
         if (budget) setBudgetTotal(round2(budget.reduce((t, l) => t + ["Material", "Labour", "Subcon"].reduce((s, h) => s + (Number(l.qty) || 0) * (Number(l[`planned${h}Rate`]) || 0), 0), 0)));
         setDirty(false);
       })
@@ -60,6 +63,10 @@ export default function ProjectCashFlow({ project, active, onDirtyChange, onGoTo
   // Pick up schedule changes saved in Project Planning whenever this tab is shown again.
   const refreshSchedule = useCallback(() => {
     getProjectSchedule(project.id).then(sch => setSchedule(sch || { activities: [] })).catch(() => {});
+    getProjectBudget(project.id).then(b => {
+      setBudgetLines(b);
+      setBudgetTotal(round2(b.reduce((t, l) => t + ["Material", "Labour", "Subcon"].reduce((s, h) => s + (Number(l.qty) || 0) * (Number(l[`planned${h}Rate`]) || 0), 0), 0)));
+    }).catch(() => {});
   }, [project.id]);
   const [seenActive, setSeenActive] = useState(false);
   useEffect(() => {
@@ -116,6 +123,39 @@ export default function ProjectCashFlow({ project, active, onDirtyChange, onGoTo
   }, [schedule, amounts]);
 
   const val = (aid, wk, h) => amounts[cellKey(aid, wk)]?.[h] ?? "";
+
+  // ── Budget planned value behind each cell ──
+  // Budget (planned) per BOQ No and head: qty × planned rate. An activity tied to several BOQ items
+  // ("2, 2a") draws on their combined planned value; one with no BOQ item has no budget to split.
+  const plannedByBoq = useMemo(() => {
+    const m = new Map();
+    budgetLines.forEach(l => {
+      const k = normNo(l.boqNo); if (!k) return;
+      const q = Number(l.qty) || 0;
+      const prev = m.get(k) || { material: 0, labour: 0, subcon: 0 };
+      m.set(k, { material: prev.material + q * (Number(l.plannedMaterialRate) || 0), labour: prev.labour + q * (Number(l.plannedLabourRate) || 0), subcon: prev.subcon + q * (Number(l.plannedSubconRate) || 0) });
+    });
+    return m;
+  }, [budgetLines]);
+  const boqKeyOf = (a) => String(a?.boqNo || "").split(",").map(normNo).filter(Boolean).sort().join(",");
+  const plannedFor = (a, head) => {
+    const keys = boqKeyOf(a).split(",").filter(Boolean);
+    const hits = keys.map(k => plannedByBoq.get(k)).filter(Boolean);
+    if (!hits.length) return null;
+    const v = round2(hits.reduce((t, x) => t + x[head], 0));
+    return v > 0 ? v : null;
+  };
+  // Already planned for the same BOQ item(s) and head in every other week / activity.
+  const activityById = useMemo(() => new Map((schedule?.activities || []).map(a => [a.id, a])), [schedule]);
+  const allocatedElsewhere = (a, head, wk) => {
+    const key = boqKeyOf(a);
+    return round2(Object.entries(amounts).reduce((t, [k, v]) => {
+      const [id, w] = k.split("|");
+      if (Number(id) === a.id && w === wk) return t;
+      const other = activityById.get(Number(id));
+      return other && boqKeyOf(other) === key ? t + (num(v[head]) || 0) : t;
+    }, 0));
+  };
   const setVal = (aid, wk, h, v) => {
     setAmounts(m => { const k = cellKey(aid, wk); return { ...m, [k]: { material: "", labour: "", subcon: "", ...m[k], [h]: v } }; });
     setDirty(true); if (saveState === "saved") setSaveState("");
@@ -251,7 +291,7 @@ export default function ProjectCashFlow({ project, active, onDirtyChange, onGoTo
         </div>
       ) : (
         <div className="pp-scroll" style={{ background: "#fff", border: GRID, borderRadius: 10, overflowX: "auto" }}>
-          <style>{CELL_CSS}</style>
+          <style>{CELL_CSS + `.cf-row { cursor: pointer; } .cf-row:hover td { background: #f0fdfa !important; } .cf-row:focus { outline: 2px solid #0d9488; outline-offset: -2px; }`}</style>
           <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 1150, fontSize: "var(--hz-text-sm)" }}>
             <thead>
               <tr>
@@ -282,7 +322,11 @@ export default function ProjectCashFlow({ project, active, onDirtyChange, onGoTo
                   {w.rows.map(({ a, outside }) => {
                     const rowTotal = round2(HEADS.reduce((s, h) => s + (num(val(a.id, w.wk, h.key)) || 0), 0));
                     return (
-                      <tr key={a.id} className="bud-row">
+                      <tr key={a.id} className="bud-row cf-row" tabIndex={0} role="button"
+                        aria-label={`Week ${w.n} activity ${a.no}: enter cash outflow`}
+                        title="Click to enter Material / Labour / Sub contract for this week"
+                        onClick={() => setEditing({ activity: a, wk: w.wk, weekNo: w.n })}
+                        onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setEditing({ activity: a, wk: w.wk, weekNo: w.n }); } }}>
                         <td style={{ ...td, ...text, textAlign: "center" }}>{a.boqNo || "—"}</td>
                         <td style={{ ...td, ...text, textAlign: "center" }}>{a.no}</td>
                         <td style={{ ...td, ...text }}>
@@ -293,12 +337,12 @@ export default function ProjectCashFlow({ project, active, onDirtyChange, onGoTo
                         <td style={{ ...td, ...text, textAlign: "center", whiteSpace: "nowrap", background: yellow }}>{fmt(a.plannedStart)}</td>
                         <td style={{ ...td, ...text, textAlign: "center", whiteSpace: "nowrap", background: yellow }}>{fmt(a.plannedFinish)}</td>
                         {HEADS.map(h => {
-                          const v = val(a.id, w.wk, h.key);
+                          const v = num(val(a.id, w.wk, h.key));
+                          const planned = plannedFor(a, h.key);
                           return (
-                            <td key={h.key} style={td}>
-                              <input className={`bud-cell${v !== "" && num(v) == null ? " bad" : ""}`} inputMode="decimal" value={v}
-                                onChange={e => setVal(a.id, w.wk, h.key, e.target.value)} style={inp}
-                                aria-label={`Week ${w.n} activity ${a.no} ${h.label}`} />
+                            <td key={h.key} style={{ ...td, ...money }}>
+                              {v ? inr(v) : <span style={{ color: "#cbd5e1" }}>—</span>}
+                              {v && planned ? <div style={{ fontSize: "var(--hz-text-2xs)", color: "var(--hz-muted)", fontWeight: 600 }}>{fmtPct(v / planned * 100)}%</div> : null}
                             </td>
                           );
                         })}
@@ -319,9 +363,130 @@ export default function ProjectCashFlow({ project, active, onDirtyChange, onGoTo
           </table>
         </div>
       )}
+
+      {editing && (() => {
+        const { activity: a, wk, weekNo } = editing;
+        return (
+          <CashRowDialog
+            title={`Week ${weekNo} · Activity ${a.no}${a.boqNo ? ` · BOQ ${a.boqNo}` : ""}`}
+            activity={a.description || a.boqDescription?.split("\n")[0] || ""}
+            heads={HEADS.map(h => ({ ...h, planned: plannedFor(a, h.key), elsewhere: allocatedElsewhere(a, h.key, wk), current: num(val(a.id, wk, h.key)) }))}
+            onApply={(byHead) => { HEADS.forEach(h => setVal(a.id, wk, h.key, byHead[h.key] == null ? "" : String(byHead[h.key]))); setEditing(null); }}
+            onClose={() => setEditing(null)}
+          />
+        );
+      })()}
     </div>
   );
 }
 
+// Pop-up for one Cash Flow row (an activity in one week): for each head — Material, Labour, Sub contract —
+// the Budget's planned value for the activity's BOQ item, what other weeks already take, and a percentage
+// of it for this week (or a plain amount when there's no budget behind that head). Apply fills the row.
+function CashRowDialog({ title, activity, heads, onApply, onClose }) {
+  const [inputs, setInputs] = useState(() => Object.fromEntries(heads.map(h => [h.key,
+    h.current ? (h.planned ? fmtPct(h.current / h.planned * 100) : String(h.current)) : ""])));
+  const calc = heads.map(h => {
+    const raw = inputs[h.key], n = num(raw);
+    const invalid = raw !== "" && (n == null || n < 0);
+    const amount = invalid || n == null ? null : (h.planned ? round2(h.planned * n / 100) : n);
+    const usedPct = h.planned ? (h.elsewhere + (amount || 0)) / h.planned * 100 : null;
+    return { ...h, invalid, amount, usedPct };
+  });
+  const anyInvalid = calc.some(c => c.invalid);
+  const total = round2(calc.reduce((t, c) => t + (c.amount || 0), 0));
+  const hadAny = heads.some(h => h.current);
+  const set = (k, v) => setInputs(m => ({ ...m, [k]: v }));
+  const apply = () => { if (!anyInvalid) onApply(Object.fromEntries(calc.map(c => [c.key, c.amount || null]))); };
+  useEffect(() => { const h = (e) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h); }, []);
+
+  const cell = { padding: "8px 10px", borderBottom: "1px solid #e2e8f0", fontSize: "var(--hz-text-sm)", verticalAlign: "middle" };
+  const hcell = { ...cell, fontSize: "var(--hz-text-xs)", fontWeight: 700, color: "var(--hz-ink-2)", background: "#f8fafc", textAlign: "right", whiteSpace: "nowrap" };
+  const chip = (active) => ({ border: `1px solid ${active ? "#99f6e4" : "#e2e8f0"}`, background: active ? "#f0fdfa" : "#f8fafc", color: active ? "#0f766e" : "var(--hz-ink-2)", borderRadius: 99, padding: "1px 8px", fontSize: "var(--hz-text-2xs)", fontWeight: 600, cursor: "pointer", fontFamily: "inherit" });
+
+  return (
+    <div onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }} style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,.45)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+      <div role="dialog" aria-modal="true" aria-label={title} style={{ background: "#fff", borderRadius: 14, width: 720, maxWidth: "100%", maxHeight: "92vh", overflowY: "auto", boxShadow: "0 20px 50px rgba(0,0,0,.25)" }}>
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "14px 18px", borderBottom: "1px solid #e2e8f0" }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: "var(--hz-text-xs)", fontWeight: 700, color: "#0d9488", textTransform: "uppercase", letterSpacing: .3 }}>Cash outflow</div>
+            <div style={{ fontWeight: 700, color: "var(--hz-ink)", fontSize: "var(--hz-text-md)" }}>{title}</div>
+            {activity && <div style={{ fontSize: "var(--hz-text-sm)", color: "var(--hz-muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={activity}>{activity}</div>}
+          </div>
+          <button onClick={onClose} aria-label="Close" style={{ border: "none", background: "none", cursor: "pointer", color: "var(--hz-muted)", padding: 2 }}><X size={18} /></button>
+        </div>
+
+        <form onSubmit={e => { e.preventDefault(); apply(); }} style={{ padding: "6px 18px 18px" }}>
+          <div className="pp-scroll" style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 600 }}>
+              <thead>
+                <tr>
+                  <th style={{ ...hcell, textAlign: "left" }}>Head</th>
+                  <th style={hcell}>Budget planned</th>
+                  <th style={hcell}>Other weeks</th>
+                  <th style={{ ...hcell, width: 150 }}>This week</th>
+                  <th style={hcell}>Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {calc.map((c, i) => (
+                  <tr key={c.key}>
+                    <td style={{ ...cell, fontWeight: 700, color: "var(--hz-ink)" }}>{c.label}</td>
+                    <td style={{ ...cell, textAlign: "right", fontWeight: 700, color: c.planned ? "#1d4ed8" : "var(--hz-faint)" }}>{c.planned ? inrFull(c.planned) : "No budget"}</td>
+                    <td style={{ ...cell, textAlign: "right", color: "var(--hz-ink-2)", whiteSpace: "nowrap" }}>
+                      {c.planned ? <>{inrFull(c.elsewhere)}<div style={{ fontSize: "var(--hz-text-2xs)", color: "var(--hz-muted)" }}>{fmtPct(c.elsewhere / c.planned * 100)}%</div></> : (c.elsewhere ? inrFull(c.elsewhere) : "—")}
+                    </td>
+                    <td style={{ ...cell, textAlign: "right" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, justifyContent: "flex-end" }}>
+                        {!c.planned && <span style={{ fontWeight: 700, color: "var(--hz-ink-2)" }}>₹</span>}
+                        <input autoFocus={i === 0} inputMode="decimal" value={inputs[c.key]} onChange={e => set(c.key, e.target.value)} placeholder="0"
+                          aria-label={`${c.label} ${c.planned ? "percentage" : "amount"}`}
+                          style={{ width: c.planned ? 80 : 110, border: `1.5px solid ${c.invalid ? "#fca5a5" : "#cbd5e1"}`, borderRadius: 8, padding: "7px 9px", fontSize: 15, fontWeight: 700, fontFamily: "inherit", textAlign: "right", boxSizing: "border-box" }} />
+                        {c.planned && <span style={{ fontWeight: 700, color: "var(--hz-ink-2)" }}>%</span>}
+                      </div>
+                      {c.planned && c.elsewhere < c.planned && (
+                        <div style={{ display: "flex", gap: 4, justifyContent: "flex-end", marginTop: 5, flexWrap: "wrap" }}>
+                          {[25, 50].map(p => <button key={p} type="button" onClick={() => set(c.key, String(p))} style={chip(false)}>{p}%</button>)}
+                          <button type="button" onClick={() => set(c.key, fmtPct((c.planned - c.elsewhere) / c.planned * 100))} style={chip(true)} title="Whatever is still unplanned">Rest</button>
+                        </div>
+                      )}
+                    </td>
+                    <td style={{ ...cell, textAlign: "right", whiteSpace: "nowrap" }}>
+                      <div style={{ fontWeight: 800, color: "#0d9488", fontVariantNumeric: "tabular-nums" }}>{c.amount ? inrFull(c.amount) : "—"}</div>
+                      {c.planned && c.usedPct > 0 && (
+                        <div style={{ fontSize: "var(--hz-text-2xs)", fontWeight: c.usedPct > 100.0001 ? 700 : 500, color: c.usedPct > 100.0001 ? "#b91c1c" : "var(--hz-muted)" }}>
+                          {c.usedPct > 100.0001 ? `Over budget · ${fmtPct(c.usedPct)}% used` : `${fmtPct(c.usedPct)}% used in total`}
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td colSpan={4} style={{ ...cell, borderBottom: "none", textAlign: "right", fontWeight: 800 }}>Total for this week</td>
+                  <td style={{ ...cell, borderBottom: "none", textAlign: "right", fontWeight: 800, fontSize: "var(--hz-text-md)", color: "var(--hz-ink)" }}>{total ? inrFull(total) : "—"}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          {calc.some(c => !c.planned) && (
+            <div style={{ fontSize: "var(--hz-text-xs)", color: "#92400e", marginTop: 6 }}>Heads with no planned budget for this BOQ item take an amount instead of a percentage — add planned rates in the Budget tab to plan them by %.</div>
+          )}
+
+          <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+            {hadAny ? <button type="button" onClick={() => onApply({})} style={btn("secondary")}>Clear row</button> : null}
+            <span style={{ flex: 1 }} />
+            <button type="button" onClick={onClose} style={btn("secondary")}>Cancel</button>
+            <button type="submit" disabled={anyInvalid} style={btn(anyInvalid ? "disabled" : "primary")}>Apply</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+const normNo = (s) => String(s || "").trim().toLowerCase();
+const fmtPct = (n) => String(Math.round(n * 100) / 100);
 const text = { padding: "7px 8px", color: "var(--hz-ink)" };
 const money = { padding: "7px 8px", textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" };
