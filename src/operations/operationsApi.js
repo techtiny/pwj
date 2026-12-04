@@ -128,6 +128,19 @@ export async function saveProjectCashFlow(projectId, entries) {
   return res.data?.data || [];
 }
 
+// ── DLR (Daily Labour Report) ────────────────────────────────────────────────
+// GET → { header: { architectContact, projectEngineer } | null, entries: [...] }.
+// PUT a batch { header, upserts: [entry], deletes: [id] } — only what changed.
+export async function getProjectDlr(projectId) {
+  const res = await axios.get(`${PROJECTS_BASE}/${projectId}/dlr`);
+  return res.data?.data || { header: null, entries: [] };
+}
+
+export async function saveProjectDlr(projectId, batch) {
+  const res = await axios.put(`${PROJECTS_BASE}/${projectId}/dlr`, batch, { headers: userHeaders() });
+  return res.data?.data || { header: null, entries: [] };
+}
+
 // Schedule revisions (Rev 0, Rev 1, …): frozen copies of the saved schedule.
 export async function getScheduleRevisions(projectId) {
   const res = await axios.get(`${PROJECTS_BASE}/${projectId}/schedule/revisions`);

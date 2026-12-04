@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import * as XLSX from "xlsx";
-import { Check, Upload, FileSpreadsheet, TrendingUp, ClipboardList, ChevronLeft, Search, CalendarClock, FolderKanban, GanttChartSquare, Wallet, Banknote } from "lucide-react";
+import { Check, Upload, FileSpreadsheet, TrendingUp, ClipboardList, ChevronLeft, Search, CalendarClock, FolderKanban, GanttChartSquare, Wallet, Banknote, HardHat } from "lucide-react";
 import {
   getEligibleForAccountsProjects,
   uploadDocument, saveProjectBoq, saveAdditionalItems, fetchStoredFile,
@@ -9,6 +9,7 @@ import {
 import ProjectPlanning, { PlanningDashboard, ScheduleChart } from "./ProjectPlanning";
 import ProjectBudget, { BUDGET_ROLES } from "./ProjectBudget";
 import ProjectCashFlow from "./ProjectCashFlow";
+import ProjectDlr from "./ProjectDlr";
 import NavBar from "../NavBar";
 import { getRecentEntries } from "./operationsApi";
 import { DeleteBtn, ApproveBtn, RejectBtn } from "../ActionButtons";
@@ -302,12 +303,16 @@ export default function OperationsSection({ user, onCreateFromBOQ }) {
   const [cashDirty, setCashDirty] = useState(false);
   const [cashMounted, setCashMounted] = useState(false);
   useEffect(() => { if (tab === "budget") setBudgetMounted(true); if (tab === "cashflow") setCashMounted(true); }, [tab]);
-  const resetMoneyTabs = () => { setBudgetDirty(false); setBudgetMounted(false); setCashDirty(false); setCashMounted(false); };
+  const [dlrDirty, setDlrDirty] = useState(false);
+  const [dlrMounted, setDlrMounted] = useState(false);
+  useEffect(() => { if (tab === "dlr") setDlrMounted(true); }, [tab]);
+  const resetMoneyTabs = () => { setBudgetDirty(false); setBudgetMounted(false); setCashDirty(false); setCashMounted(false); setDlrDirty(false); setDlrMounted(false); };
   const openProject = (project) => { setScheduleRev(""); setTab(homeTab); setPlanningDirty(false); resetMoneyTabs(); setSelectedProject(project); };
   const closeProject = () => {
     if (planningDirty && !window.confirm("The project schedule has unsaved changes. Leave without saving?")) return;
     if (budgetDirty && !window.confirm("The project budget has unsaved changes. Leave without saving?")) return;
     if (cashDirty && !window.confirm("The cash flow has unsaved changes. Leave without saving?")) return;
+    if (dlrDirty && !window.confirm("The DLR has unsaved changes. Leave without saving?")) return;
     setPlanningDirty(false); resetMoneyTabs(); setSelectedProject(null); resetBOQ(); setScheduleRev(""); setTab(homeTab);
   };
 
@@ -805,9 +810,16 @@ export default function OperationsSection({ user, onCreateFromBOQ }) {
           { key: "dashboard", label: "Dashboard", icon: TrendingUp },
           { key: "boq", label: "BOQ", icon: ClipboardList },
           { key: "planning", label: "Project Planning", icon: CalendarClock },
+          { key: "dlr", label: "DLR", icon: HardHat },
         ]),
         ...(canBudget ? [{ key: "budget", label: "Budget", icon: Wallet }, { key: "cashflow", label: "Cash Flow", icon: Banknote }] : []),
       ]} />
+
+      {!budgetOnly && dlrMounted && (
+        <div style={{ display: tab === "dlr" ? "block" : "none" }}>
+          <ProjectDlr key={`dlr-${selectedProject.id}`} project={selectedProject} user={user} active={tab === "dlr"} onDirtyChange={setDlrDirty} />
+        </div>
+      )}
 
       {canBudget && cashMounted && (
         <div style={{ display: tab === "cashflow" ? "block" : "none" }}>
