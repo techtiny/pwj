@@ -5161,7 +5161,7 @@ function Dashboard({ user, onLogout: handleLogout }) {
                           const rowDocs = (() => { try { const p = JSON.parse(row.docData||"{}"); return p.multiVendor && Array.isArray(p.docs) ? p.docs : null; } catch { return null; } })();
                           const rowIssuedCount = rowDocs ? rowDocs.filter(d => d.docStatus === "VP_APPROVED").length : 0;
                           const rowPartial = rowDocs && row.docStatus === "VP_APPROVED" && rowDocs.some(d => !d.docStatus || d.docStatus === "DRAFT");
-                          const lbl = rowPartial ? `Partially Issued ${rowIssuedCount}/${rowDocs.length} ⚠` : row.docStatus === "VP_APPROVED" ? `${row.pwjType ? row.pwjType + " " : ""}Doc Issued` : row.docStatus === "PENDING_VP_APPROVAL" ? "Pending VP" : row.docStatus === "VP_REJECTED" ? "Not Approved" : row.docStatus === "REVISION_REQUESTED" ? "Revision ⚠" : row.docStatus === "REVOKED" ? "↩ Revoked" : "View Doc";
+                          const lbl = rowPartial ? `Partially Issued ${rowIssuedCount}/${rowDocs.length} ⚠` : row.docStatus === "VP_APPROVED" ? (row.pwjType ? `${row.pwjType} Issued` : "Doc Issued") : row.docStatus === "PENDING_VP_APPROVAL" ? "Pending VP" : row.docStatus === "VP_REJECTED" ? "Not Approved" : row.docStatus === "REVISION_REQUESTED" ? "Revision ⚠" : row.docStatus === "REVOKED" ? "↩ Revoked" : "View Doc";
                           const bg  = rowPartial ? "linear-gradient(135deg,#92400e,#f59e0b)" : row.docStatus === "VP_APPROVED" ? "linear-gradient(135deg,#166534,#16a34a)" : row.docStatus === "PENDING_VP_APPROVAL" ? "linear-gradient(135deg,#92400e,#d97706)" : row.docStatus === "VP_REJECTED" ? "linear-gradient(135deg,#991b1b,#ef4444)" : row.docStatus === "REVISION_REQUESTED" ? "linear-gradient(135deg,#c2410c,#f97316)" : row.docStatus === "REVOKED" ? "linear-gradient(135deg,#6b21a8,#9333ea)" : "linear-gradient(135deg,#5b21b6,#7c3aed)";
                           return (
                             <button style={{ background: bg, border: "none", borderRadius: 7, padding: "5px 10px", color: "var(--hz-on-dark)", fontSize: "var(--hz-text-sm)", fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}
@@ -5237,7 +5237,7 @@ function Dashboard({ user, onLogout: handleLogout }) {
                           const rowDocs = (() => { try { const p = JSON.parse(row.docData||"{}"); return p.multiVendor && Array.isArray(p.docs) ? p.docs : null; } catch { return null; } })();
                           const rowIssuedCount = rowDocs ? rowDocs.filter(d => d.docStatus === "VP_APPROVED").length : 0;
                           const rowPartial = rowDocs && row.docStatus === "VP_APPROVED" && rowDocs.some(d => !d.docStatus || d.docStatus === "DRAFT");
-                          const lbl = rowPartial ? `Partially Issued ${rowIssuedCount}/${rowDocs.length}` : row.docStatus === "VP_APPROVED" ? `${row.pwjType ? row.pwjType + " " : ""}Doc Issued` : row.docStatus === "PENDING_VP_APPROVAL" ? "Doc Pending" : "View Doc";
+                          const lbl = rowPartial ? `Partially Issued ${rowIssuedCount}/${rowDocs.length}` : row.docStatus === "VP_APPROVED" ? (row.pwjType ? `${row.pwjType} Issued` : "Doc Issued") : row.docStatus === "PENDING_VP_APPROVAL" ? "Doc Pending" : "View Doc";
                           const bg  = rowPartial ? "linear-gradient(135deg,#92400e,#f59e0b)" : row.docStatus === "VP_APPROVED" ? "linear-gradient(135deg,#166534,#16a34a)" : row.docStatus === "PENDING_VP_APPROVAL" ? "linear-gradient(135deg,#92400e,#d97706)" : "linear-gradient(135deg,#0369a1,#0ea5e9)";
                           return (
                             <button style={{ background: bg, border: "none", borderRadius: 7, padding: "5px 10px", color: "var(--hz-on-dark)", fontSize: "var(--hz-text-sm)", fontWeight: 700, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" }}
@@ -7563,7 +7563,7 @@ function Dashboard({ user, onLogout: handleLogout }) {
                 multiDocs.some(d => (d.docStatus || "DRAFT") === "DRAFT");
               const statusColor = activeDocStatus === "VP_APPROVED" ? "#166534" : activeDocStatus === "PENDING_VP_APPROVAL" ? "#92400e" : activeDocStatus === "VP_REJECTED" ? "#991b1b" : activeDocStatus === "REVOKED" ? "#6b21a8" : "#475569";
               const statusBg    = activeDocStatus === "VP_APPROVED" ? "#dcfce7" : activeDocStatus === "PENDING_VP_APPROVAL" ? "#fef3c7" : activeDocStatus === "VP_REJECTED" ? "#fee2e2" : activeDocStatus === "REVOKED" ? "#f3e8ff" : "#f1f5f9";
-              const statusLabel = activeDocStatus === "VP_APPROVED" ? `✅ ${e.pwjType ? e.pwjType + " " : ""}Doc Issued` : activeDocStatus === "PENDING_VP_APPROVAL" ? "⏳ Pending VP Approval" : activeDocStatus === "VP_REJECTED" ? "❌ Not Approved" : activeDocStatus === "REVOKED" ? "↩ Revoked" : "Draft";
+              const statusLabel = activeDocStatus === "VP_APPROVED" ? (e.pwjType ? `✅ ${e.pwjType} Issued` : "✅ Doc Issued") : activeDocStatus === "PENDING_VP_APPROVAL" ? "⏳ Pending VP Approval" : activeDocStatus === "VP_REJECTED" ? "❌ Not Approved" : activeDocStatus === "REVOKED" ? "↩ Revoked" : "Draft";
               return (
                 <>
                   {/* Top bar */}
