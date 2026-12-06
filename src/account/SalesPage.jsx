@@ -4,13 +4,15 @@ import SalesPipeline from "./SalesPipeline";
 import NavBar from "../NavBar";
 import CrmContactsPage from "./CrmContactsPage";
 import CampaignsPage from "./CampaignsPage";
-import { LayoutDashboard, Kanban, Users, Building2, Megaphone } from "lucide-react";
+import SalesBoqPage from "./SalesBoqPage";
+import { LayoutDashboard, Kanban, Users, Building2, Megaphone, FileSpreadsheet } from "lucide-react";
 
 const TABS = [
   { key: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { key: "pipeline",  label: "Pipeline",  icon: Kanban },
   { key: "people",    label: "People",    icon: Users },
   { key: "companies", label: "Companies", icon: Building2 },
+  { key: "boq",       label: "BOQ",       icon: FileSpreadsheet },
   { key: "campaigns", label: "Campaigns", icon: Megaphone },
 ];
 
@@ -26,6 +28,7 @@ export default function SalesPage({ userName = "", username = "", role = "" }) {
       {tab === "pipeline"  && <SalesPipeline />}
       {tab === "people"    && <CrmContactsPage key="people" list="people" />}
       {tab === "companies" && <CrmContactsPage key="companies" list="companies" />}
+      {tab === "boq"       && <SalesBoqPage />}
       {tab === "campaigns" && <CampaignsPage userName={userName} username={username} role={role} />}
     </div>
   );

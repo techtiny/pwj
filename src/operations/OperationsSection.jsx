@@ -1,9 +1,9 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import * as XLSX from "xlsx";
-import { Check, Upload, FileSpreadsheet, TrendingUp, ClipboardList, ChevronLeft, Search, CalendarClock, FolderKanban, GanttChartSquare, Wallet, Banknote, HardHat } from "lucide-react";
+import { Check, FileSpreadsheet, TrendingUp, ClipboardList, ChevronLeft, Search, CalendarClock, FolderKanban, GanttChartSquare, Wallet, Banknote, HardHat } from "lucide-react";
 import {
   getEligibleForAccountsProjects,
-  uploadDocument, saveProjectBoq, saveAdditionalItems, fetchStoredFile,
+  saveAdditionalItems, fetchStoredFile,
   saveProjectType, PROJECT_TYPES,
 } from "./operationsApi";
 import ProjectPlanning, { PlanningDashboard, ScheduleChart } from "./ProjectPlanning";
@@ -335,8 +335,6 @@ export default function OperationsSection({ user, onCreateFromBOQ }) {
   const [fileName, setFileName] = useState("");
   const [parseError, setParseError] = useState("");
   const [loadingStoredBoq, setLoadingStoredBoq] = useState(false);
-  const [saveStatus, setSaveStatus] = useState(""); // "", "saving", "saved", "error"
-  const [showUploadOverride, setShowUploadOverride] = useState(false);
 
   // ── Additional item categories (NT, NMR, Transport, Establishment) —
   // manually entered, independent of the BOQ file, selectable into the same
@@ -357,7 +355,7 @@ export default function OperationsSection({ user, onCreateFromBOQ }) {
   const resetBOQ = () => {
     setWorkbook(null); setSheetNames([]); setActiveSheet(""); setRows([]);
     setHeaderRowIdx(-1); setChecked({}); setReqQty({}); setFileName("");
-    setParseError(""); setSaveStatus(""); setShowUploadOverride(false);
+    setParseError("");
     setAdditionalChecked({});
     setNewItemForms(Object.fromEntries(ADDITIONAL_CATEGORIES.map(c => [c.key, { description: "", qty: "", unit: "", remarks: "" }])));
     setNewNmrItem({ description: "", noOfLabours: "", typeOfLabours: "", date: "", unitRate: "" });
@@ -383,38 +381,9 @@ export default function OperationsSection({ user, onCreateFromBOQ }) {
     setParseError("");
     fetchStoredFile(selectedProject.boqDocUrl)
       .then(data => loadWorkbookFromBuffer(data, selectedProject.boqFileName || "BOQ.xlsx"))
-      .catch(() => setParseError("Could not load the previously uploaded BOQ — try uploading it again."))
+      .catch(() => setParseError("Could not read this project's BOQ — ask Sales to upload it again (Sales → BOQ)."))
       .finally(() => setLoadingStoredBoq(false));
   }, [selectedProject?.id]);
-
-  const handleFile = (file) => {
-    if (!file) return;
-    setParseError("");
-    const reader = new FileReader();
-    reader.onload = async (ev) => {
-      try {
-        const data = new Uint8Array(ev.target.result);
-        loadWorkbookFromBuffer(data, file.name);
-        setShowUploadOverride(false);
-      } catch {
-        setParseError("Could not read this file — please upload a valid Excel (.xlsx/.xls) file.");
-        return;
-      }
-      // Persist in the background so this project's BOQ doesn't need
-      // re-uploading next time — doesn't block the review table from showing.
-      setSaveStatus("saving");
-      try {
-        const url = await uploadDocument(file);
-        await saveProjectBoq(selectedProject.id, url, file.name);
-        setSelectedProject(p => ({ ...p, boqDocUrl: url, boqFileName: file.name }));
-        setProjects(ps => ps.map(p => p.id === selectedProject.id ? { ...p, boqDocUrl: url, boqFileName: file.name } : p));
-        setSaveStatus("saved");
-      } catch {
-        setSaveStatus("error");
-      }
-    };
-    reader.readAsArrayBuffer(file);
-  };
 
   useEffect(() => {
     if (!workbook || !activeSheet) { setRows([]); setHeaderRowIdx(-1); return; }
@@ -853,11 +822,7 @@ export default function OperationsSection({ user, onCreateFromBOQ }) {
           onDecideAdditional={decideAdditionalItem}
           fileName={fileName}
           parseError={parseError}
-          onFile={handleFile}
           loadingStoredBoq={loadingStoredBoq}
-          saveStatus={saveStatus}
-          showUploadOverride={showUploadOverride}
-          onReplace={() => setShowUploadOverride(true)}
           activeSheet={activeSheet}
           groups={groups}
           checked={checked}
@@ -1095,7 +1060,7 @@ function TypeCard({ type, projects, onOpen }) {
 
 function BOQWorkspace({
   user, onDecideAdditional,
-  fileName, parseError, onFile, loadingStoredBoq, saveStatus, showUploadOverride, onReplace,
+  fileName, parseError, loadingStoredBoq,
   activeSheet,
   groups, checked, toggleRow, toggleAll, setRowsChecked, requested, balanceOf, extraFor, effQty, reqQty, setReqQty, qtyError, createBlocked, createBlockedMsg, selectedCount, onCreatePR,
   additionalItemsByCategory, knownUnits, additionalChecked, toggleAdditionalChecked, toggleAllAdditional,
@@ -1104,7 +1069,8 @@ function BOQWorkspace({
   newTransportItem, setNewTransportItem, addTransportItem,
   newAdditionalItem, setNewAdditionalItem, addLinkedAdditionalItem,
 }) {
-  const showUpload = (!fileName && !loadingStoredBoq) || showUploadOverride;
+  // The BOQ is uploaded / replaced in Sales → BOQ; Operations only reads it.
+  const showUpload = !fileName && !loadingStoredBoq;
   const [activeAdditionalTab, setActiveAdditionalTab] = useState("AdditionalItems");
   const [boqSearch, setBoqSearch] = useState("");
   // Rows that match the search, keeping each one's original index (selection is stored by index).
@@ -1130,12 +1096,7 @@ function BOQWorkspace({
                 {boqSearch && <button onClick={() => setBoqSearch("")} aria-label="Clear search" style={{ position: "absolute", right: 8, top: 7, border: "none", background: "none", cursor: "pointer", color: "var(--hz-faint)", fontSize: "var(--hz-text-xl)", lineHeight: 1 }}>×</button>}
               </div>
             )}
-            {saveStatus === "saving" && <span style={{ fontSize: "var(--hz-text-xs)", color: "var(--hz-faint)" }}>Saving to project…</span>}
-            {saveStatus === "saved" && <span style={{ fontSize: "var(--hz-text-xs)", color: "#15803d", fontWeight: 600 }}>✓ Saved — won't need re-uploading next time</span>}
-            {saveStatus === "error" && <span style={{ fontSize: "var(--hz-text-xs)", color: "#ef4444" }}>Couldn't save — you'll need to re-upload next visit</span>}
-            <button onClick={onReplace} style={{ fontSize: "var(--hz-text-sm)", color: "#0d9488", fontWeight: 600, cursor: "pointer", border: "none", background: "none", fontFamily: "inherit", padding: 0, marginLeft: "auto" }}>
-              Replace BOQ
-            </button>
+            <span style={{ fontSize: "var(--hz-text-xs)", color: "var(--hz-faint)", marginLeft: "auto" }}>To replace the BOQ, use Sales → BOQ</span>
           </>
         )}
       </div>
@@ -1145,16 +1106,14 @@ function BOQWorkspace({
       ) : showUpload ? (
         <>
         {parseError && <div style={{ color: "#ef4444", fontSize: "var(--hz-text-sm)", marginBottom: 10 }}>{parseError}</div>}
-        <label style={{
-          display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 8,
-          border: "2px dashed #cbd5e1", borderRadius: 12, padding: "40px 20px", background: "#fff", cursor: "pointer", maxWidth: 480,
+        <div style={{
+          display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 8, textAlign: "center",
+          border: "2px dashed #cbd5e1", borderRadius: 12, padding: "40px 20px", background: "#fff", maxWidth: 480,
         }}>
-          <Upload size={28} color="#0d9488" />
-          <div style={{ fontWeight: 700, color: "var(--hz-ink)", fontSize: "var(--hz-text-md)" }}>Upload BOQ (.xlsx / .xls)</div>
-          <div style={{ fontSize: "var(--hz-text-xs)", color: "var(--hz-ink-2)" }}>Saved to this project once uploaded — you won't need to upload it again next time.</div>
-          <input type="file" accept=".xlsx,.xls" style={{ display: "none" }}
-            onChange={e => onFile(e.target.files?.[0])} />
-        </label>
+          <FileSpreadsheet size={28} color="#94a3b8" />
+          <div style={{ fontWeight: 700, color: "var(--hz-ink)", fontSize: "var(--hz-text-md)" }}>No BOQ uploaded for this project yet</div>
+          <div style={{ fontSize: "var(--hz-text-xs)", color: "var(--hz-ink-2)" }}>The Sales team uploads the project's BOQ in <b>Sales → BOQ</b>. It appears here automatically once uploaded.</div>
+        </div>
         </>
       ) : (
         <>

@@ -177,9 +177,7 @@ export default function ProjectBudget({ project, boqItems = [], boqLoading, hasB
 
       {!hasBoq && !boqLoading && (
         <div style={{ background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 10, padding: "10px 14px", fontSize: "var(--hz-text-sm)", color: "#92400e", marginBottom: 12 }}>
-          This project has no BOQ yet, so the budget has no BOQ items — add rows by hand{onGoToBoq
-            ? <>, or <button onClick={onGoToBoq} style={btn("link")}>upload the BOQ</button> to import its items.</>
-            : ". BOQ items appear here automatically once Operations uploads the BOQ."}
+          This project has no BOQ yet, so the budget has no BOQ items — add rows by hand. BOQ items appear here automatically once Sales uploads the BOQ (Sales → BOQ).
         </div>
       )}
 

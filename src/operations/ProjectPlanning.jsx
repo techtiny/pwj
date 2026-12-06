@@ -967,7 +967,7 @@ export default function ProjectPlanning({ project, user, boqItems, boqLoading, h
           {addMenuOpen && (
             <div role="menu" style={{ position: "absolute", top: "calc(100% + 4px)", left: 0, zIndex: 30, minWidth: 230, background: "#fff", border: "1px solid #e2e8f0", borderRadius: 10, boxShadow: "0 8px 24px rgba(15,23,42,.12)", padding: 4 }}>
               <button role="menuitem" disabled={!hasBoq || boqLoading}
-                title={!hasBoq ? "Upload this project's BOQ in the BOQ tab first" : undefined}
+                title={!hasBoq ? "This project has no BOQ yet — Sales uploads it in Sales → BOQ" : undefined}
                 onClick={() => { setAddMenuOpen(false); setInsertAtKey(null); setPickerOpen(true); }}
                 style={menuItem(!hasBoq || boqLoading)}>
                 <ClipboardList size={15} /> Add from BOQ
@@ -1049,8 +1049,7 @@ export default function ProjectPlanning({ project, user, boqItems, boqLoading, h
 
       {!hasBoq && !boqLoading && (
         <div style={{ background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 10, padding: "10px 14px", fontSize: "var(--hz-text-sm)", color: "#92400e", marginBottom: 12 }}>
-          This project has no BOQ yet, so activities can't be linked to BOQ items.{" "}
-          <button onClick={onGoToBoq} style={{ border: "none", background: "none", padding: 0, color: "#0d9488", fontWeight: 700, cursor: "pointer", fontFamily: "inherit", fontSize: "var(--hz-text-sm)" }}>Upload it in BOQ</button>
+          This project has no BOQ yet, so activities can't be linked to BOQ items. The Sales team uploads it in <b>Sales → BOQ</b>.
         </div>
       )}
 
