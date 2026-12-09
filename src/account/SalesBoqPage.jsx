@@ -2,10 +2,11 @@ import { useState, useEffect, useMemo } from "react";
 import * as XLSX from "xlsx";
 import { Upload, FileSpreadsheet, Search, RefreshCw, Download } from "lucide-react";
 import { getEligibleForAccountsProjects, uploadDocument, saveProjectBoq } from "../operations/operationsApi";
+import { DeleteBtn } from "../ActionButtons";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
 
-// Sales → BOQ: where each project's BOQ is uploaded or replaced. Operations (BOQ, Project Planning,
+// Sales → BOQ: where each project's BOQ is uploaded, replaced or deleted. Operations (BOQ, Project Planning,
 // Budget) reads the file saved here, so a replaced BOQ shows up there the next time a project is opened.
 export default function SalesBoqPage() {
   const [projects, setProjects] = useState([]);
@@ -61,6 +62,23 @@ export default function SalesBoqPage() {
     reader.readAsArrayBuffer(file);
   };
 
+  // Removes the project's BOQ (the project no longer points at a file). Operations then shows "No BOQ";
+  // Budget rows and planning activities already linked to its items are kept.
+  const removeBoq = async (project) => {
+    if (!window.confirm(`Delete the BOQ for "${project.name}"?\n\n"${project.boqFileName || "BOQ.xlsx"}" will be removed from this project. Operations (BOQ, Project Planning, Budget) will show no BOQ until a new one is uploaded. Saved budget rates and planned activities are kept.`)) return;
+    setStatus(s => ({ ...s, [project.id]: null }));
+    setBusy(b => ({ ...b, [project.id]: true }));
+    try {
+      await saveProjectBoq(project.id, "", "");
+      setProjects(ps => ps.map(p => (p.id === project.id ? { ...p, boqDocUrl: null, boqFileName: null } : p)));
+      setStatus(s => ({ ...s, [project.id]: { ok: true, msg: "✓ BOQ deleted" } }));
+    } catch {
+      setStatus(s => ({ ...s, [project.id]: { ok: false, msg: "Couldn't delete the BOQ — try again." } }));
+    } finally {
+      setBusy(b => ({ ...b, [project.id]: false }));
+    }
+  };
+
   const cell = { padding: "10px 12px", borderBottom: "1px solid #f1f5f9", fontSize: "var(--hz-text-sm)", color: "var(--hz-ink)", textAlign: "left", verticalAlign: "middle" };
   const head = { ...cell, fontSize: "var(--hz-text-xs)", fontWeight: 700, color: "var(--hz-ink-2)", textTransform: "uppercase", letterSpacing: 0.3, background: "#f8fafc", borderBottom: "1px solid #e2e8f0" };
   const btnSt = (primary) => ({ display: "inline-flex", alignItems: "center", gap: 6, borderRadius: 8, padding: "7px 12px", fontSize: "var(--hz-text-sm)", fontWeight: 600, fontFamily: "inherit", cursor: "pointer", whiteSpace: "nowrap",
@@ -73,7 +91,7 @@ export default function SalesBoqPage() {
         {!loading && <div style={{ fontSize: "var(--hz-text-sm)", color: missing ? "#b45309" : "#15803d" }}>{missing ? `${missing} of ${projects.length} projects have no BOQ yet` : `All ${projects.length} projects have a BOQ`}</div>}
       </div>
       <div style={{ fontSize: "var(--hz-text-sm)", color: "var(--hz-muted)", marginBottom: 14 }}>
-        Upload or replace each project's BOQ here. Operations uses it for BOQ items, Project Planning and the Budget.
+        Upload, replace or delete each project's BOQ here. Operations uses it for BOQ items, Project Planning and the Budget.
       </div>
 
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
@@ -129,12 +147,15 @@ export default function SalesBoqPage() {
                       )}
                       {st && <div style={{ fontSize: "var(--hz-text-xs)", marginTop: 4, color: st.ok ? "#15803d" : "#b91c1c", fontWeight: 600 }}>{st.msg}</div>}
                     </td>
-                    <td style={{ ...cell, textAlign: "right" }}>
+                    <td style={{ ...cell, textAlign: "right", whiteSpace: "nowrap" }}>
+                      <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
                       <label style={{ ...btnSt(!p.boqDocUrl), opacity: busy[p.id] ? 0.6 : 1, pointerEvents: busy[p.id] ? "none" : "auto" }}>
                         {busy[p.id] ? "Uploading…" : p.boqDocUrl ? <><RefreshCw size={14} /> Replace BOQ</> : <><Upload size={14} /> Upload BOQ</>}
                         <input type="file" accept=".xlsx,.xls" style={{ display: "none" }}
                           onChange={e => { upload(p, e.target.files?.[0]); e.target.value = ""; }} />
                       </label>
+                      {p.boqDocUrl && <DeleteBtn title="Delete BOQ" aria-label={`Delete BOQ for ${p.name}`} disabled={!!busy[p.id]} onClick={() => removeBoq(p)} />}
+                      </div>
                     </td>
                   </tr>
                 );
