@@ -44,14 +44,23 @@ function toServer(row) {
 const normNo = (s) => String(s || "").trim().toLowerCase();
 function syncWithBoq(rows, boqItems) {
   const items = (boqItems || []).filter(g => g.label && g.qty != null);
-  if (!items.length) return rows.map(r => (r.fromBoq ? { ...r, fromBoq: false } : r));
+  if (!items.length) return rows.map(r => (r.fromBoq ? { ...r, fromBoq: false, boqRate: null, boqAmount: null } : r));
   const pool = [...rows];
   const fromBoq = items.map(g => {
     const i = pool.findIndex(r => normNo(r.boqNo) === normNo(g.label));
     const base = i >= 0 ? pool.splice(i, 1)[0] : blankRow();
-    return { ...base, fromBoq: true, boqNo: String(g.label), description: g.description || "", unit: g.unit || "", qty: toStr(g.qty) };
+    return { ...base, fromBoq: true, boqNo: String(g.label), description: g.description || "", unit: g.unit || "", qty: toStr(g.qty), ...boqRateAmount(g) };
   });
-  return [...fromBoq, ...pool.map(r => ({ ...r, fromBoq: false }))];
+  return [...fromBoq, ...pool.map(r => ({ ...r, fromBoq: false, boqRate: null, boqAmount: null }))];
+}
+
+// The BOQ's own Rate / Amount (the quoted value), read from the BOQ sheet — never edited or saved here.
+// Amount falls back to Qty × Rate when the sheet has a rate but no amount; zeros (unfilled formulas) count as blank.
+function boqRateAmount(g) {
+  const rate = Number.isFinite(g.rate) && g.rate !== 0 ? g.rate : null;
+  let amt = Number.isFinite(g.amount) && g.amount !== 0 ? g.amount : null;
+  if (amt == null && rate != null && Number.isFinite(g.qty)) amt = round2(g.qty * rate);
+  return { boqRate: rate, boqAmount: amt };
 }
 
 const blankRow = (extra = {}) => ({ _key: newKey(), id: null, boqNo: "", description: "", unit: "", ...Object.fromEntries(NUM_FIELDS.map(f => [f, ""])), ...extra });
@@ -115,23 +124,25 @@ export default function ProjectBudget({ project, boqItems = [], boqLoading, hasB
         t[p.key].total = round2(t[p.key].total + s);
       });
     });
+    t.boq = round2(rows.reduce((acc, r) => acc + (r.boqAmount || 0), 0));
     return t;
   }, [rows]);
 
   const exportExcel = () => {
     const title = [`Budget — ${project.name}`];
-    const r2 = ["", "", "", "", "Planned", "", "", "", "", "", "Actual"];
-    const r3 = ["BOQ No", "Description of work", "Unit", "Qty", ...PHASES.flatMap(() => HEADS.flatMap(h => [h.label, ""]))];
-    const r4 = ["", "", "", "", ...PHASES.flatMap(() => HEADS.flatMap(() => ["Rate", "Amount"]))];
-    const body = rows.map(r => [r.boqNo, r.description, r.unit, num(r.qty) ?? "",
+    // Columns: BOQ No, Description, Unit, Qty, BOQ Rate, BOQ Amount, then Planned ×6 and Actual ×6.
+    const r2 = ["", "", "", "", "BOQ", "", "Planned", "", "", "", "", "", "Actual"];
+    const r3 = ["BOQ No", "Description of work", "Unit", "Qty", "Rate", "Amount", ...PHASES.flatMap(() => HEADS.flatMap(h => [h.label, ""]))];
+    const r4 = ["", "", "", "", "", "", ...PHASES.flatMap(() => HEADS.flatMap(() => ["Rate", "Amount"]))];
+    const body = rows.map(r => [r.boqNo, r.description, r.unit, num(r.qty) ?? "", r.boqRate ?? "", r.boqAmount ?? "",
       ...PHASES.flatMap(p => HEADS.flatMap(h => [num(r[`${p.key}${h.key}Rate`]) ?? "", amount(r, p.key, h.key) ?? ""]))]);
-    const foot = ["", "Total", "", "", ...PHASES.flatMap(p => HEADS.flatMap(h => ["", totals[p.key][h.key]]))];
+    const foot = ["", "Total", "", "", "", totals.boq || "", ...PHASES.flatMap(p => HEADS.flatMap(h => ["", totals[p.key][h.key]]))];
     const ws = XLSX.utils.aoa_to_sheet([title, r2, r3, r4, ...body, foot]);
     const m = (r1, c1, r2_, c2) => ({ s: { r: r1, c: c1 }, e: { r: r2_, c: c2 } });
-    ws["!merges"] = [m(0, 0, 0, 15), m(1, 4, 1, 9), m(1, 10, 1, 15),
-      m(2, 0, 3, 0), m(2, 1, 3, 1), m(2, 2, 3, 2), m(2, 3, 3, 3),
-      ...[4, 6, 8, 10, 12, 14].map(c => m(2, c, 2, c + 1))];
-    ws["!cols"] = [{ wch: 9 }, { wch: 50 }, { wch: 8 }, { wch: 9 }, ...Array(12).fill({ wch: 12 })];
+    ws["!merges"] = [m(0, 0, 0, 17), m(1, 4, 1, 5), m(1, 6, 1, 11), m(1, 12, 1, 17),
+      m(2, 0, 3, 0), m(2, 1, 3, 1), m(2, 2, 3, 2), m(2, 3, 3, 3), m(2, 4, 3, 4), m(2, 5, 3, 5),
+      ...[6, 8, 10, 12, 14, 16].map(c => m(2, c, 2, c + 1))];
+    ws["!cols"] = [{ wch: 9 }, { wch: 50 }, { wch: 8 }, { wch: 9 }, { wch: 11 }, { wch: 13 }, ...Array(12).fill({ wch: 12 })];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Budget");
     XLSX.writeFile(wb, `Budget - ${project.name}.xlsx`.replace(/[\\/:*?"<>|]/g, "-"));
@@ -145,7 +156,14 @@ export default function ProjectBudget({ project, boqItems = [], boqLoading, hasB
   return (
     <div>
       {/* ── Summary ── */}
-      <div className="pp-stats" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 14, marginBottom: 16 }}>
+      <div className="pp-stats" style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 14, marginBottom: 16 }}>
+        <div style={card}>
+          <div style={cardLabel}>BOQ value</div>
+          <div style={{ ...cardValue, color: "var(--hz-ink)" }}>{totals.boq ? inrFull(totals.boq) : "—"}</div>
+          <div style={cardSub}>{totals.boq
+            ? (totals.planned.total ? `Planned cost is ${fmtPct(totals.planned.total / totals.boq * 100)}% of the BOQ value` : "From the BOQ's Rate / Amount columns")
+            : "The BOQ has no rates or amounts"}</div>
+        </div>
         {PHASES.map(p => (
           <div key={p.key} style={card}>
             <div style={cardLabel}>{p.label} budget</div>
@@ -190,13 +208,14 @@ export default function ProjectBudget({ project, boqItems = [], boqLoading, hasB
       ) : (
         <div className="pp-scroll" style={{ background: "#fff", border: GRID, borderRadius: 10, overflowX: "auto" }}>
           <style>{CELL_CSS}</style>
-          <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 1500, fontSize: "var(--hz-text-sm)" }}>
+          <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 1700, fontSize: "var(--hz-text-sm)" }}>
             <thead>
               <tr>
                 <th rowSpan={3} style={{ ...th, width: 70 }}>BOQ No</th>
                 <th rowSpan={3} style={{ ...th, minWidth: 260, textAlign: "left" }}>Description of work</th>
                 <th rowSpan={3} style={{ ...th, width: 70 }}>Unit</th>
                 <th rowSpan={3} style={{ ...th, width: 80 }}>Qty</th>
+                <th colSpan={2} rowSpan={2} style={{ ...th, background: "#f1f5f9", color: "var(--hz-ink)" }} title="Rate and amount as quoted in the BOQ sheet">BOQ</th>
                 {PHASES.map(p => <th key={p.key} colSpan={6} style={{ ...th, background: p.bg, color: p.fg, borderColor: p.border }}>{p.label}</th>)}
                 <th rowSpan={3} style={{ ...th, width: 40 }} aria-label="Remove" />
               </tr>
@@ -204,6 +223,8 @@ export default function ProjectBudget({ project, boqItems = [], boqLoading, hasB
                 {PHASES.flatMap(p => HEADS.map(h => <th key={p.key + h.key} colSpan={2} style={{ ...th, background: p.bg, color: p.fg, borderColor: p.border }}>{h.label}</th>))}
               </tr>
               <tr>
+                <th style={{ ...th, background: "#f1f5f9", fontWeight: 600, width: 90 }}>Rate</th>
+                <th style={{ ...th, background: "#f1f5f9", fontWeight: 600, width: 110 }}>Amount</th>
                 {PHASES.flatMap(p => HEADS.flatMap(h => [
                   <th key={p.key + h.key + "r"} style={{ ...th, background: p.bg, borderColor: p.border, fontWeight: 600 }}>Rate</th>,
                   <th key={p.key + h.key + "a"} style={{ ...th, background: p.bg, borderColor: p.border, fontWeight: 600 }}>Amount</th>,
@@ -228,6 +249,8 @@ export default function ProjectBudget({ project, boqItems = [], boqLoading, hasB
                   <td style={td}><input className="bud-cell" value={r.unit} onChange={e => update(r._key, "unit", e.target.value)} style={{ ...inp, textAlign: "center" }} aria-label="Unit" /></td>
                   <td style={td}><input className={`bud-cell${r.qty !== "" && num(r.qty) == null ? " bad" : ""}`} inputMode="decimal" value={r.qty} onChange={e => update(r._key, "qty", e.target.value)} style={inp} aria-label="Qty" /></td>
                   </>)}
+                  <td style={{ ...td, ...fixed, ...numCell }}>{r.boqRate != null ? inr(r.boqRate) : ""}</td>
+                  <td style={{ ...td, ...fixed, ...numCell, fontWeight: 600 }}>{r.boqAmount != null ? inr(r.boqAmount) : ""}</td>
                   {PHASES.flatMap(p => HEADS.flatMap(h => {
                     const f = `${p.key}${h.key}Rate`;
                     const a = amount(r, p.key, h.key);
@@ -247,6 +270,8 @@ export default function ProjectBudget({ project, boqItems = [], boqLoading, hasB
             <tfoot>
               <tr>
                 <td colSpan={4} style={{ ...td, padding: "8px", fontWeight: 700, background: "#f8fafc", textAlign: "right" }}>Total</td>
+                <td style={{ ...td, background: "#f8fafc" }} />
+                <td style={{ ...td, padding: "8px", background: "#f8fafc", ...numCell, fontWeight: 700 }}>{totals.boq ? inr(totals.boq) : ""}</td>
                 {PHASES.flatMap(p => HEADS.flatMap(h => [
                   <td key={p.key + h.key + "r"} style={{ ...td, background: "#f8fafc" }} />,
                   <td key={p.key + h.key + "a"} style={{ ...td, padding: "8px", background: "#f8fafc", textAlign: "right", fontWeight: 700, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{inr(totals[p.key][h.key])}</td>,
@@ -263,6 +288,8 @@ export default function ProjectBudget({ project, boqItems = [], boqLoading, hasB
 
 // BOQ-sourced cells: read-only text, lightly tinted so they read as "from the BOQ".
 const fixed = { padding: "7px 8px", color: "var(--hz-ink)", background: "#fafafa" };
+const numCell = { textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" };
+const fmtPct = (n) => String(Math.round(n * 10) / 10);
 export const card = { background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, padding: "14px 16px" };
 export const cardLabel = { fontSize: "var(--hz-text-xs)", fontWeight: 700, color: "var(--hz-ink-2)", textTransform: "uppercase", letterSpacing: 0.3 };
 export const cardValue = { fontSize: 24, fontWeight: 800, margin: "4px 0 2px", fontVariantNumeric: "tabular-nums" };

@@ -109,24 +109,28 @@ function rowDescription(row) {
   return best.trim();
 }
 
-// Best-effort: use the detected header row's column labels to find qty/unit
-// cells by position; falls back to scanning for a bare number / short word.
+// Best-effort: use the detected header row's column labels to find the qty / unit / rate / amount
+// cells by position. "Rate" is checked before "unit" so a "Unit rate" column isn't read as the unit.
 function rowQtyUnit(row, headerRow) {
-  let qty = null, unit = "";
+  let qty = null, unit = "", rate = null, amount = null;
   if (headerRow) {
     for (let i = 0; i < row.length; i++) {
       const label = String(headerRow[i] || "").toLowerCase();
       if (!label) continue;
+      const n = parseFloat(String(row[i]).replace(/,/g, ""));
       if (label.includes("qty") || label.includes("quantity")) {
-        const n = parseFloat(row[i]);
         if (!isNaN(n)) qty = n;
+      } else if (label.includes("rate")) {
+        if (!isNaN(n)) rate = n;
+      } else if (label.includes("amount") || /\bamt\b/.test(label)) {
+        if (!isNaN(n)) amount = n;
       } else if (label.includes("unit")) {
         const v = row[i];
         if (v !== null && v !== undefined && String(v).trim()) unit = String(v).trim();
       }
     }
   }
-  return { qty, unit };
+  return { qty, unit, rate, amount };
 }
 
 // Groups raw spreadsheet rows into one selectable PR line item each. BOQs
@@ -186,7 +190,7 @@ function groupRows(rows, headerRowIdx) {
 
   return groups.map(g => {
     const texts = [];
-    let qty = null, unit = "";
+    let qty = null, unit = "", rate = null, amount = null;
     g.rowIndexes.forEach(idx => {
       const row = rows[idx];
       const desc = rowDescription(row);
@@ -194,8 +198,10 @@ function groupRows(rows, headerRowIdx) {
       const ru = rowQtyUnit(row, headerRow);
       if (ru.qty != null) qty = ru.qty;
       if (ru.unit) unit = ru.unit;
+      if (ru.rate != null) rate = ru.rate;
+      if (ru.amount != null) amount = ru.amount;
     });
-    return { ...g, description: texts.join("\n"), qty, unit };
+    return { ...g, description: texts.join("\n"), qty, unit, rate, amount };
   });
 }
 
