@@ -89,6 +89,7 @@ const inputS = { border: "1px solid #cbd5e1", borderRadius: 8, padding: "8px 10p
 export default function SalaryPage({ user }) {
   const canManage = ["ADMIN", "VP"].includes(user?.role);
   const canAdjust = user?.role === "ADMIN"; // only Admin edits the monthly sheet
+  const canHold = ["ADMIN", "VP", "OH", "CEO"].includes(user?.role); // hold / release a salary, any time
   const payroll = currentPayrollMonth(); // 1st–7th of a month is still last month's payroll
   const [year, setYear] = useState(payroll.year);
   const [month, setMonth] = useState(payroll.month);
@@ -291,6 +292,38 @@ tr.t td{background:#f1f5f9}p.ap{font-size:11px;margin:10px 0 0}</style></head><b
     } catch (e) { alert(e.response?.data?.message || "Could not record the leave"); }
   }
 
+  // Hold / Release — any time, by VP / Admin / OH / CEO. Doesn't change the figures or restart approvals.
+  async function toggleHold(r, hold) {
+    const label = `${MONTHS[month - 1]} ${year}`;
+    let reason = null;
+    if (hold) {
+      if (r.payoutState === "IN_BATCH" && approval?.payoutStatus === "APPROVED") {
+        alert(`${r.name}'s ${label} salary is already paid in the approved payment — it can't be put on hold now.`); return;
+      }
+      reason = window.prompt(`Hold ${r.name}'s salary for ${label}?\n\nIt stays out of the payment to Accounts until released. Reason:`);
+      if (reason === null) return;
+      if (!reason.trim()) { alert("Enter a reason for holding the salary"); return; }
+    } else {
+      const paid = approval?.payoutStatus === "APPROVED";
+      const msg = !released
+        ? `Release ${r.name}'s salary for ${label}? It will be paid with everyone else once the CEO releases the month.`
+        : paid
+        ? `Release ${r.name}'s salary for ${label}?\n\nThis month's payment is already approved, so it goes to Accounts as a separate payment for the VP to approve, and is paid on its own.`
+        : `Release ${r.name}'s salary for ${label}? It goes back into this month's payment to Accounts.`;
+      reason = window.prompt(`${msg}\n\nRelease comment:`);
+      if (reason === null) return;
+      if (!reason.trim()) { alert("Enter a comment for releasing the salary"); return; }
+    }
+    setBusy(`hold-${r.userId}`);
+    try {
+      const res = await salaryApi.hold(r.userId, year, month, { hold, reason: reason?.trim() || null, username: user?.username });
+      const row = res.data?.data;
+      if (row) setSheet((s) => s.map((x) => (x.userId === row.userId ? row : x)));
+      else await loadSheet();
+    } catch (e) { alert(e.response?.data?.message || "Could not update the hold"); }
+    finally { setBusy(null); }
+  }
+
   async function submitAdjustment(form) {
     setBusy("adj");
     try {
@@ -443,20 +476,21 @@ tr.t td{background:#f1f5f9}p.ap{font-size:11px;margin:10px 0 0}</style></head><b
                     {c.lines ? c.lines.map((t, i) => <span key={i}>{i > 0 && <br />}{t}</span>) : c.l}
                   </th>)}
                   <th style={th}>Payslip</th>
+                  {canHold && <th style={{ ...th, whiteSpace: "nowrap" }}>Hold / Release</th>}
                   {canAdjust && <th style={th}>Adjust</th>}
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
-                  <tr><td style={td} colSpan={cols.length + (canAdjust ? 2 : 1)}>Loading…</td></tr>
+                  <tr><td style={td} colSpan={cols.length + (canAdjust ? 2 : 1) + (canHold ? 1 : 0)}>Loading…</td></tr>
                 ) : sheet.length === 0 ? (
-                  <tr><td style={{ ...td, color: "var(--hz-faint)" }} colSpan={cols.length + (canAdjust ? 2 : 1)}>
+                  <tr><td style={{ ...td, color: "var(--hz-faint)" }} colSpan={cols.length + (canAdjust ? 2 : 1) + (canHold ? 1 : 0)}>
                     No salary structures defined yet — use “Structures &amp; Appraisals” to define salaries.
                   </td></tr>
                 ) : rows.length === 0 ? (
-                  <tr><td style={{ ...td, color: "var(--hz-ink)" }} colSpan={cols.length + (canAdjust ? 2 : 1)}>No employees match the filters.</td></tr>
+                  <tr><td style={{ ...td, color: "var(--hz-ink)" }} colSpan={cols.length + (canAdjust ? 2 : 1) + (canHold ? 1 : 0)}>No employees match the filters.</td></tr>
                 ) : rows.map((r, ri) => (
-                  <tr key={r.userId} style={{ background: r.finalized ? "#f0fdf4" : "#fff" }}>
+                  <tr key={r.userId} style={{ background: r.onHold ? "#fef2f2" : r.finalized ? "#f0fdf4" : "#fff" }}>
                     {cols.map((c) => {
                       const val = c.money ? (c.k === "gross" || c.k === "takeHome" ? inr(r[c.k]) : inr0(r[c.k])) : (c.f ? c.f(r, ri) : r[c.k]);
                       const flag = (c.k === "unauthorizedDays" || c.k === "lopDays") && Number(r[c.k]) > 0;
@@ -470,6 +504,11 @@ tr.t td{background:#f1f5f9}p.ap{font-size:11px;margin:10px 0 0}</style></head><b
                     <td style={td}>
                       <button onClick={() => downloadPayslip(r, year, month)} disabled={!released} title={released ? "Download payslip" : "Available after the CEO releases this month"} aria-label="Download payslip" style={{ ...btn("#ecfdf5", "#047857"), padding: "6px 9px", opacity: released ? 1 : 0.4, cursor: released ? "pointer" : "not-allowed" }}>📎</button>
                     </td>
+                    {canHold && (
+                      <td style={{ ...td, textAlign: "center", minWidth: 150 }}>
+                        <HoldCell r={r} busy={busy === `hold-${r.userId}`} onToggle={(hold) => toggleHold(r, hold)} />
+                      </td>
+                    )}
                     {canAdjust && (
                       <td style={td}>
                         <button onClick={() => setAdjModal({ row: r })} disabled={sheetLocked} title={released ? "Released — locked" : inReview ? "In review — opens again only if OH, VP or the CEO rejects it" : "Adjust"} aria-label="Adjust" style={{ ...btn("#eef2ff", "#4338ca"), padding: "6px 9px", opacity: sheetLocked ? 0.4 : 1, cursor: sheetLocked ? "not-allowed" : "pointer" }}>✏️</button>
@@ -484,7 +523,7 @@ tr.t td{background:#f1f5f9}p.ap{font-size:11px;margin:10px 0 0}</style></head><b
                     {cols.map((c, i) => c.total
                       ? <td key={c.k} style={{ ...td, textAlign: "center", ...(isMobile ? {} : { fontSize: "var(--hz-text-lg)" }) }}>{inr0(totals[c.k])}</td>
                       : <td key={c.k} style={{ ...td, textAlign: "center", ...(isMobile ? { padding: "7px 6px", fontSize: "var(--hz-text-xs)" } : { fontSize: "var(--hz-text-lg)" }), ...freezeStyle(c.k, "#f8fafc", 1, isMobile, hasCode) }}>{c.k === "name" ? `Total (${filtered ? `${rows.length} of ${sheet.length}` : rows.length})` : ""}</td>)}
-                    <td style={td} colSpan={canAdjust ? 2 : 1}></td>
+                    <td style={td} colSpan={(canAdjust ? 2 : 1) + (canHold ? 1 : 0)}></td>
                   </tr>
                 </tfoot>
               )}
@@ -602,6 +641,63 @@ function StructureModal({ modal, busy, onClose, onSubmit }) {
       </Field>
       <ModalActions busy={busy} onClose={onClose} onSubmit={() => g > 0 && onSubmit(form)} disabled={!(g > 0)} label={isRevise ? "Save Revision" : "Define Salary"} />
     </Overlay>
+  );
+}
+
+const fmtShort = (d) => (d ? new Date(typeof d === "string" && !d.endsWith("Z") && !d.includes("+") ? d + "Z" : d).toLocaleDateString("en-IN", { day: "2-digit", month: "short", timeZone: "Asia/Kolkata" }) : "");
+
+function HoldHistory({ log }) {
+  const [open, setOpen] = useState(false);
+  if (!log || log.length === 0) return null;
+  return (
+    <div style={{ width: "100%" }}>
+      <button onClick={() => setOpen((o) => !o)} style={{ border: "none", background: "none", color: "#1d4ed8", fontSize: "var(--hz-text-2xs)", fontWeight: 700, cursor: "pointer", padding: 0, fontFamily: "inherit" }}>
+        {open ? "Hide history" : `History (${log.length})`}
+      </button>
+      {open && (
+        <div style={{ textAlign: "left", marginTop: 4, display: "flex", flexDirection: "column", gap: 4, maxWidth: 220 }}>
+          {[...log].reverse().map((e, i) => (
+            <div key={i} style={{ fontSize: "var(--hz-text-2xs)", lineHeight: 1.35, borderLeft: `3px solid ${e.action === "HOLD" ? "#ef4444" : "#22c55e"}`, paddingLeft: 6, whiteSpace: "normal" }}>
+              <b style={{ color: e.action === "HOLD" ? "#b91c1c" : "#15803d" }}>{e.action === "HOLD" ? "Held" : "Released"}</b>
+              <span style={{ color: "var(--hz-muted)" }}> · {e.by}{e.role ? ` (${e.role})` : ""} · {fmtShort(e.at)}</span>
+              <div style={{ color: "var(--hz-ink-2)" }}>{e.comment}</div>
+              {e.note && <div style={{ color: "#b45309" }}>{e.note}</div>}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function HoldCell({ r, busy, onToggle }) {
+  const LATE = {
+    LATE_PENDING:  ["Sent to Accounts — awaiting VP", "#b45309", "#fffbeb"],
+    LATE_APPROVED: ["Paid separately", "#15803d", "#dcfce7"],
+    LATE_REJECTED: ["Rejected by VP", "#b91c1c", "#fee2e2"],
+  }[r.payoutState];
+  const pill = (bg, fg) => ({ display: "inline-block", borderRadius: 999, padding: "2px 9px", fontSize: "var(--hz-text-xs)", fontWeight: 700, background: bg, color: fg, whiteSpace: "nowrap" });
+  const btnS = (bg, fg, bd) => ({ border: `1px solid ${bd}`, background: bg, color: fg, borderRadius: 8, padding: "5px 12px", fontSize: "var(--hz-text-sm)", fontWeight: 700, cursor: busy ? "wait" : "pointer", fontFamily: "inherit", opacity: busy ? 0.6 : 1, whiteSpace: "nowrap" });
+  if (r.onHold) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 5 }}>
+        <span style={pill("#fee2e2", "#b91c1c")} title={[r.holdReason, r.holdBy && `by ${r.holdBy}`, r.holdAt && fmtShort(r.holdAt)].filter(Boolean).join(" · ")}>⏸ On hold</span>
+        {r.holdReason && <span style={{ fontSize: "var(--hz-text-2xs)", color: "#7f1d1d", maxWidth: 170, whiteSpace: "normal" }}>{r.holdReason}</span>}
+        <button disabled={busy} onClick={() => onToggle(false)} style={btnS("#16a34a", "#fff", "#15803d")}>▶ Release</button>
+        <HoldHistory log={r.holdLog} />
+      </div>
+    );
+  }
+  return (
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 5 }}>
+      {LATE && <span style={pill(LATE[2], LATE[1])}>{LATE[0]}</span>}
+      {!LATE && r.holdReleasedAt && <span style={{ fontSize: "var(--hz-text-2xs)", color: "#15803d" }} title={r.holdReleasedBy ? `by ${r.holdReleasedBy}` : ""}>Released {fmtShort(r.holdReleasedAt)}</span>}
+      {r.holdReleaseRemark && <span style={{ fontSize: "var(--hz-text-2xs)", color: "#166534", maxWidth: 170, whiteSpace: "normal" }}>“{r.holdReleaseRemark}”</span>}
+      {r.payoutState !== "LATE_APPROVED" && (
+        <button disabled={busy} onClick={() => onToggle(true)} style={btnS("#fff", "#b91c1c", "#fecaca")}>⏸ Hold</button>
+      )}
+      <HoldHistory log={r.holdLog} />
+    </div>
   );
 }
 

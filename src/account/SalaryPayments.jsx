@@ -22,9 +22,10 @@ const HEADERS   = ['Transaction Type', 'Beneficiary Account Number', 'Instrument
   'Beneficiary Code', 'Remarks', 'IFSC Code', 'Ben Email ID', 'Ben Mobile No'];
 const MANDATORY = ['Mandatory', 'Mandatory', 'Mandatory', 'Mandatory', 'Optional', 'Optional', 'Mandatory', 'Optional', 'Optional'];
 
-function downloadExcel(batch) {
+function downloadExcel(batch, only, tag = '') {
   const label = `${MONTHS[batch.month - 1]} ${batch.year}`;
-  const ready = batch.lines.filter((l) => !l.bankMissing);
+  const src = only || batch.lines;
+  const ready = src.filter((l) => !l.bankMissing);
   const rows = ready.map((l) => ['N', l.accountNumber, Number(Number(l.netPay).toFixed(2)), l.fullName, l.personCode || '', `Salary ${label}`, l.ifsc, '', '']);
   const aoa = [HEADERS, MANDATORY, ...rows];
   aoa.push(['', '', Number(rows.reduce((s, r) => s + r[2], 0).toFixed(2)), 'GRAND TOTAL', '', '', '', '', '']);
@@ -33,7 +34,7 @@ function downloadExcel(batch) {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, `Salary ${label}`.slice(0, 31));
   // Anyone without account details can't be paid by bank file — list them so they are paid another way.
-  const missing = batch.lines.filter((l) => l.bankMissing);
+  const missing = src.filter((l) => l.bankMissing);
   if (missing.length) {
     const ms = XLSX.utils.aoa_to_sheet([['Person Code', 'Employee', 'Net Pay', 'Missing'],
       ...missing.map((l) => [l.personCode || '', l.fullName, Number(Number(l.netPay).toFixed(2)),
@@ -41,15 +42,15 @@ function downloadExcel(batch) {
     ms['!cols'] = [{ wch: 14 }, { wch: 26 }, { wch: 14 }, { wch: 24 }];
     XLSX.utils.book_append_sheet(wb, ms, 'Missing bank details');
   }
-  XLSX.writeFile(wb, `salary-payment-${batch.year}-${String(batch.month).padStart(2, '0')}.xlsx`);
+  XLSX.writeFile(wb, `salary-payment-${batch.year}-${String(batch.month).padStart(2, '0')}${tag}.xlsx`);
 }
 
 // Bank Payment file — same pipe-delimited .txt as the vendor Send for Payment page: one header line, one line per
 // transfer, CRLF line endings, file named payfile_<date><second-of-day>.txt. Employees without bank details are left out.
-function downloadBankFile(batch) {
+function downloadBankFile(batch, only) {
   const label = `${MONTHS[batch.month - 1]} ${batch.year}`;
   const clean = (v) => String(v ?? '').replace(/[|\r\n]+/g, ' ').trim();
-  const lines = batch.lines.filter((l) => !l.bankMissing).map((l) => [
+  const lines = (only || batch.lines).filter((l) => !l.bankMissing).map((l) => [
     'N',                                              // Transaction Type — NEFT
     clean(l.accountNumber),                           // Beneficiary Account Number (Employee Master)
     String(Number(Number(l.netPay).toFixed(2))),      // Instrument Amount — net pay
@@ -101,6 +102,24 @@ export default function SalaryPayments({ username = '', isVP = false }) {
     if (!remark.trim()) { alert('Enter a reason for rejecting'); return; }
     setBusy(`${b.year}-${b.month}`);
     try { await salaryPayoutApi.reject(b.year, b.month, username, remark.trim()); load(); }
+    catch (e) { alert(e.response?.data?.message || 'Could not reject'); }
+    finally { setBusy(''); }
+  }
+
+  async function approveLate(b, l) {
+    if (!window.confirm(`Approve ${l.fullName}'s ${MONTHS[b.month - 1]} ${b.year} salary of ${inr(l.netPay)}, released from hold? It is paid on its own.`)) return;
+    setBusy(`${b.year}-${b.month}-${l.userId}`);
+    try { await salaryPayoutApi.approveLate(b.year, b.month, l.userId, username); load(); }
+    catch (e) { alert(e.response?.data?.message || 'Could not approve'); }
+    finally { setBusy(''); }
+  }
+
+  async function rejectLate(b, l) {
+    const remark = window.prompt(`Reason for rejecting ${l.fullName}'s released salary:`);
+    if (remark === null) return;
+    if (!remark.trim()) { alert('Enter a reason for rejecting'); return; }
+    setBusy(`${b.year}-${b.month}-${l.userId}`);
+    try { await salaryPayoutApi.rejectLate(b.year, b.month, l.userId, username, remark.trim()); load(); }
     catch (e) { alert(e.response?.data?.message || 'Could not reject'); }
     finally { setBusy(''); }
   }
@@ -166,6 +185,7 @@ export default function SalaryPayments({ username = '', isVP = false }) {
                 </div>
                 <div style={{ fontSize: "var(--hz-text-sm)", color: "var(--hz-ink)", marginTop: 4 }}>
                   {b.count} employee{b.count === 1 ? '' : 's'} · Net pay <b>{inr(b.total)}</b>
+                  {b.heldCount > 0 && <> · <span style={{ color: '#b91c1c', fontWeight: 700 }}>⏸ {b.heldCount} on hold ({inr(b.heldTotal)}) — not in this payment</span></>}
                   {b.releasedAt && <> · Released {fmtWhen(b.releasedAt)}</>}
                   {b.status === 'APPROVED' && b.decidedAt && <> · Approved {fmtWhen(b.decidedAt)}</>}
                 </div>
@@ -226,6 +246,73 @@ export default function SalaryPayments({ username = '', isVP = false }) {
               style={{ border: 'none', background: 'none', color: '#0f766e', fontWeight: 700, fontSize: "var(--hz-text-md)", cursor: 'pointer', padding: '12px 0 0', fontFamily: 'inherit' }}>
               {expanded ? 'Hide employees' : `Show employees (${b.count})`}
             </button>
+
+            {(b.heldLines || []).length > 0 && (
+              <div style={{ marginTop: 12, background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: '10px 12px' }}>
+                <div style={{ fontWeight: 800, color: '#991b1b', fontSize: "var(--hz-text-md)", marginBottom: 6 }}>⏸ Salary on hold — left out of this payment, the bank file and the Excel</div>
+                {b.heldLines.map((l) => (
+                  <div key={l.userId} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'baseline', fontSize: "var(--hz-text-sm)", color: '#7f1d1d', padding: '3px 0' }}>
+                    <b>{l.fullName}</b><span>{l.personCode || ''}</span><span style={{ fontWeight: 700 }}>{inr(l.netPay)}</span>
+                    {l.holdReason && <span>· {l.holdReason}</span>}
+                    {l.holdBy && <span style={{ color: '#991b1b' }}>· held by {l.holdBy}{l.holdAt ? `, ${fmtWhen(l.holdAt)}` : ''}</span>}
+                  </div>
+                ))}
+                <div style={{ fontSize: "var(--hz-text-xs)", color: '#7f1d1d', marginTop: 4 }}>
+                  Released in HR → Employee Master → Salary. {b.status === 'APPROVED' ? 'This month is already paid, so a released salary comes back below as a separate payment for VP approval.' : 'Released before this payment is approved, it joins this payment.'}
+                </div>
+              </div>
+            )}
+
+            {(b.lateLines || []).length > 0 && (
+              <div style={{ marginTop: 12, background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 8, padding: '10px 12px' }}>
+                <div style={{ fontWeight: 800, color: '#92400e', fontSize: "var(--hz-text-md)", marginBottom: 6 }}>▶ Released from hold after this month was paid — paid separately</div>
+                <div className="table-container">
+                  <table className="sal-pay-table">
+                    <thead><tr><th>Employee</th><th>Account Number</th><th>IFSC</th><th style={{ textAlign: 'right' }}>Net Pay</th><th>Status</th><th></th></tr></thead>
+                    <tbody>
+                      {b.lateLines.map((l) => {
+                        const lst = STATUS[l.lateStatus] || STATUS.PENDING;
+                        const lbusy = busy === `${b.year}-${b.month}-${l.userId}`;
+                        return (
+                          <tr key={l.userId}>
+                            <td data-label="Employee" style={{ fontWeight: 600 }}>{l.fullName}<div style={{ fontSize: "var(--hz-text-xs)", color: "var(--hz-muted)", fontWeight: 400 }}>{l.personCode || ''}{l.releasedAt ? ` · released ${fmtWhen(l.releasedAt)}` : ''}{l.releasedBy ? ` by ${l.releasedBy}` : ''}</div>
+                              {l.holdReason && <div style={{ fontSize: "var(--hz-text-xs)", color: '#7f1d1d', fontWeight: 400 }}>Held: {l.holdReason}</div>}
+                              {l.releaseRemark && <div style={{ fontSize: "var(--hz-text-xs)", color: '#166534', fontWeight: 400 }}>Released: {l.releaseRemark}</div>}</td>
+                            <td data-label="Account no.">{l.accountNumber || <span style={{ color: '#b91c1c', fontWeight: 600 }}>Missing</span>}</td>
+                            <td data-label="IFSC">{l.ifsc || <span style={{ color: '#b91c1c', fontWeight: 600 }}>Missing</span>}</td>
+                            <td data-label="Net pay" style={{ fontWeight: 800, textAlign: 'right' }}>{inr(l.netPay)}</td>
+                            <td data-label="Status">
+                              <span style={{ padding: '2px 9px', borderRadius: 999, fontSize: "var(--hz-text-xs)", fontWeight: 700, background: lst.bg, color: lst.color, whiteSpace: 'nowrap' }}>{lst.label}</span>
+                              {l.lateStatus === 'REJECTED' && l.lateRemark && <div style={{ fontSize: "var(--hz-text-xs)", color: '#7f1d1d', marginTop: 3 }}>{l.lateRemark}</div>}
+                            </td>
+                            <td data-label="Action">
+                              <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                                {isVP && l.lateStatus !== 'APPROVED' && (
+                                  <div className="appr-actions">
+                                    <button disabled={lbusy} onClick={() => approveLate(b, l)} className="appr-btn appr-btn--ok" title="Approve" aria-label="Approve" style={{ width: 30, height: 30 }}><Check size={16} strokeWidth={2.75} /></button>
+                                    {l.lateStatus === 'PENDING' && <button disabled={lbusy} onClick={() => rejectLate(b, l)} className="appr-btn appr-btn--no" title="Reject" aria-label="Reject" style={{ width: 30, height: 30 }}><X size={16} strokeWidth={2.75} /></button>}
+                                  </div>
+                                )}
+                                {l.lateStatus === 'APPROVED' && !l.bankMissing && (<>
+                                  <button onClick={() => downloadBankFile(b, [l])} title="Bank payment file for this employee"
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: 5, borderRadius: 8, padding: '5px 10px', fontSize: "var(--hz-text-sm)", fontWeight: 600, fontFamily: 'inherit', border: '1px solid #1d4ed8', background: '#2563eb', color: "var(--hz-on-dark)", cursor: 'pointer' }}>
+                                    <Send size={13} /> Bank Payment
+                                  </button>
+                                  <button onClick={() => downloadExcel(b, [l], `-${(l.personCode || l.userId)}`)} title="Bank Excel for this employee"
+                                    style={{ display: 'inline-flex', alignItems: 'center', gap: 5, borderRadius: 8, padding: '5px 10px', fontSize: "var(--hz-text-sm)", fontWeight: 600, fontFamily: 'inherit', border: '1px solid #0f766e', background: '#0f766e', color: "var(--hz-on-dark)", cursor: 'pointer' }}>
+                                    <Download size={13} /> Excel
+                                  </button>
+                                </>)}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
 
             {expanded && (
               <div className="table-container" style={{ marginTop: 8 }}>

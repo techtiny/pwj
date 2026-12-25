@@ -206,6 +206,9 @@ export const salaryApi = {
   reject:        (year, month, username, remark) => api.post('/salary/approval/reject', { username, remark }, { params: { year, month } }),
   adjust:        (userId, year, month, data) =>
     api.patch(`/salary/sheet/${userId}`, data, { params: { year, month } }),
+  // VP / Admin / OH / CEO, any time: { hold: true|false, reason, username }
+  hold:          (userId, year, month, data) =>
+    api.post(`/salary/sheet/${userId}/hold`, data, { params: { year, month } }),
 };
 
 // Resignation: VP / Admin enables it for an employee → employee applies (2-month notice) → VP / Admin can change it.

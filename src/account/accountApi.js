@@ -24,6 +24,9 @@ export const salaryPayoutApi = {
   list:    (username) => api.get('/v1/hr/salary/payouts', { params: { username } }),
   approve: (year, month, username) => api.post(`/v1/hr/salary/payouts/${year}/${month}/approve`, { username }),
   reject:  (year, month, username, remark) => api.post(`/v1/hr/salary/payouts/${year}/${month}/reject`, { username, remark }),
+  // A salary released from hold after the month was paid — its own VP decision.
+  approveLate: (year, month, userId, username) => api.post(`/v1/hr/salary/payouts/${year}/${month}/late/${userId}/approve`, { username }),
+  rejectLate:  (year, month, userId, username, remark) => api.post(`/v1/hr/salary/payouts/${year}/${month}/late/${userId}/reject`, { username, remark }),
   // VP reopens the month (before or after the CEO released it) — goes back to Admin, this batch is withdrawn from here.
   revise:  (year, month, username, remark) => api.post('/v1/hr/salary/approval/revise', { username, remark }, { params: { year, month } }),
 };
