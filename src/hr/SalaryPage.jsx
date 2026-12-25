@@ -126,12 +126,12 @@ export default function SalaryPage({ user }) {
   const inReview = !!approval?.adminApproved && !released; // Admin approved, waiting on OH / VP / CEO — nobody edits
   const sheetLocked = released || inReview;
   const role = user?.role;
-  // Admin first, then OH and VP each on their own (neither waits for the other), then the CEO's final approval.
+  // One after another: Admin → OH → VP → CEO's final approval.
   // Only the role whose step is open gets its Approve / Reject buttons.
   const approvalSteps = approval ? [
     { key: "ADMIN", title: "Admin", done: approval.adminApproved, by: approval.adminBy, at: approval.adminAt, open: !approval.adminApproved, waitsFor: null },
     { key: "OH", title: "OH", done: approval.ohApproved, by: approval.ohBy, at: approval.ohAt, open: approval.adminApproved && !approval.ohApproved, waitsFor: "Admin" },
-    { key: "VP", title: "VP", done: approval.vpApproved, by: approval.vpBy, at: approval.vpAt, open: approval.adminApproved && !approval.vpApproved, waitsFor: "Admin" },
+    { key: "VP", title: "VP", done: approval.vpApproved, by: approval.vpBy, at: approval.vpAt, open: approval.adminApproved && approval.ohApproved && !approval.vpApproved, waitsFor: "OH" },
     { key: "CEO", title: "CEO", done: approval.ceoApproved, by: approval.ceoBy, at: approval.ceoAt, open: approval.ohApproved && approval.vpApproved && !approval.ceoApproved, waitsFor: "OH and VP" },
   ] : [];
   const myStep = approvalSteps.find((st) => st.key === role && st.open && !released);
