@@ -351,7 +351,7 @@ const PROCUREMENT_SIGNATURE_URL = "/procurement-signature.png";   // Aakash — 
 // Whose signature goes in the document's procurement box: the procurement person the entry is allocated to.
 // Matched on login username / name, so each signer gets their own signature and title.
 const PROCUREMENT_SIGNERS = [
-  { match: /suresh/i, url: "/procurement-signature-suresh.png", title: "Procurement Engineer" },
+  { match: /suresh/i, url: "/procurement-signature-suresh.png", title: "Procurement Executive" },
   { match: /aakash/i, url: PROCUREMENT_SIGNATURE_URL, title: "Procurement Executive" },
 ];
 const procurementSignerOf = (entry) => {
