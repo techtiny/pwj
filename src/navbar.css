@@ -11,7 +11,7 @@
 .nav-btn {
   position: relative; display: inline-flex; align-items: center; gap: 9px; border: none; background: transparent; cursor: pointer;
   font-family: inherit; padding: 0 20px; height: 56px; font-size: var(--hz-text-lg); font-weight: 600; color: var(--hz-ink-2); white-space: nowrap; flex-shrink: 0;
-  transition: background .15s, color .15s;
+  transition: background .15s, color .15s; text-decoration: none; box-sizing: border-box;
 }
 .nav-bar--inline .nav-btn { height: 48px; font-size: var(--hz-text-md); padding: 0 18px; }
 .nav-btn svg { flex-shrink: 0; color: var(--hz-muted); transition: color .15s; }

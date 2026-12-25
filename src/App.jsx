@@ -1,7 +1,8 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
+import { hashModule, moduleHref, inPlace } from "./nav";
 import html2pdf from "html2pdf.js";
 import AccountSection from "./account/AccountSection";
-import { FileText, Building2, FolderKanban, BarChart2, Home, Users, UserCog, Settings2, Bot, TrendingUp, Download, Clock, FileCheck, Database, Plus, LogOut, Bug, Info, Lock, Mail, Upload, ChevronDown, Check, X, Pause, Bell, ChevronRight } from "lucide-react";
+import { FileText, Building2, FolderKanban, BarChart2, Home, Users, UserCog, Settings2, Bot, TrendingUp, HardHat, Handshake, IndianRupee, ShoppingCart, Building, LayoutGrid, Download, Clock, FileCheck, Database, Plus, LogOut, Bug, Info, Lock, Mail, Upload, ChevronDown, Check, X, Pause, Bell, ChevronRight } from "lucide-react";
 import SalesPage from "./account/SalesPage";
 import HRSection from "./hr/HRSection";
 import { AttendanceIconButton, TodayAttendanceCard, EXCLUDED_USERNAMES as ATTENDANCE_EXEMPT_USERNAMES } from "./hr/AttendancePage";
@@ -370,9 +371,9 @@ const PO_TERMS = [
 const WO_TERMS = [
   "Proof of work delivery should be signed and approved by our site engineer along with measurement sheet, for payment process",
   "Any work, if found unsuitable or bad quality or damaged during supply, shall be re-supplied /re-installed/ redone, at no extra cost",
-  "Destination detail, PO reference and all details to be mentioned clearly on the invoice",
+  "Destination detail, WO reference and all details to be mentioned clearly on the invoice",
   "Billing will be as per actuals",
-  "Billing qty change: Invoice value cannot exceed PO value. If exceeding, invoice will not be processed. Final value if found exceeding to PO received, invoice it only with another additional PO.",
+  "Billing qty change: Invoice value cannot exceed WO value. If exceeding, invoice will not be processed. Final value if found exceeding to WO received, invoice it only with another additional WO.",
   "Transport/ loading/unloading at vendor scope and not included in the above cost",
   "In case of any delay in supply / work thereby causing delay in work completion, the same will be outsourced and the amount incurred will be debited",
   "GST : The tax amount will be paid only after the vendor has filed on GST and reflected in our portal. Incase vendor fails to pay the same, payments shall be withheld for subsequent stages, next projects",
@@ -498,6 +499,23 @@ const MODULE_ROLES = {
   bugs:       ["ADMIN", "VP", "OH", "CEO"],
 };
 const canOpenModule = (key, role) => !MODULE_ROLES[key] || MODULE_ROLES[key].includes(role);
+
+// The modules in the order they appear on the Home screen and in the top-bar module switcher, with the
+// icon and colour used for each in both places. Visibility per role comes from MODULE_ROLES above.
+const MODULE_NAV = [
+  { key: "entries",      label: "Procurement", icon: ShoppingCart, color: "#2563eb", grad: ["#1e3a5f", "#2563eb"] },
+  { key: "projects",     label: "Projects",    icon: Building,     color: "#7c3aed", grad: ["#4c1d95", "#8b5cf6"] },
+  { key: "account",      label: "Account",     icon: IndianRupee,  color: "#d97706", grad: ["#92400e", "#f59e0b"] },
+  { key: "sales",        label: "Sales",       icon: Handshake,    color: "#059669", grad: ["#065f46", "#10b981"] },
+  { key: "hr",           label: "HR",          icon: Users,        color: "#db2777", grad: ["#be185d", "#ec4899"] },
+  { key: "operations",   label: "Operations",  icon: HardHat,      color: "#0d9488", grad: ["#0f766e", "#14b8a6"] },
+  { key: "bugs",         label: "Bug Tracker", icon: Bug,          color: "#dc2626", grad: ["#991b1b", "#ef4444"] },
+  { key: "chatbot",      label: "Chat Bot",    icon: Bot,          color: "#6d28d9", grad: ["#4f46e5", "#7c3aed"] },
+  { key: "happizo-info", label: "Happizo Info", icon: Info,        color: "#0284c7", grad: ["#0369a1", "#0ea5e9"] },
+];
+const NAV_BY_KEY = Object.fromEntries(MODULE_NAV.map(m => [m.key, m]));
+// "vendors" / "oem" live inside Procurement.
+const navKeyOf = (tab) => (tab === "vendors" || tab === "oem" ? "entries" : tab);
 
 const UNITS = ["SqFt","SqM","RFt","RM","Ls","Nos","CuM","Set","Kg","Box","Roll","Bag","CFt","Litre","Ton","Bundle","Job","Load","Lot","EA"];
 
@@ -1691,7 +1709,7 @@ function HomeDashboard({ user, isAdmin, isProcurement, isEngineer, isVP, isOH, i
       key: "entries",
       label: "Procurement Entries",
       desc: "Track purchase requests, work orders & job orders",
-      icon: FileText,
+      icon: NAV_BY_KEY["entries"].icon,
       gradient: "linear-gradient(135deg, #1e3a5f 0%, #2563eb 100%)",
       shadow: "rgba(37,99,235,0.35)",
       visible: true,
@@ -1709,7 +1727,7 @@ function HomeDashboard({ user, isAdmin, isProcurement, isEngineer, isVP, isOH, i
       key: "projects",
       label: "Projects",
       desc: "Monitor active projects, BOQ & payment milestones",
-      icon: FolderKanban,
+      icon: NAV_BY_KEY["projects"].icon,
       gradient: "linear-gradient(135deg, #4c1d95 0%, #8b5cf6 100%)",
       shadow: "rgba(139,92,246,0.35)",
       visible: canOpenModule("projects", user?.role),
@@ -1718,7 +1736,7 @@ function HomeDashboard({ user, isAdmin, isProcurement, isEngineer, isVP, isOH, i
       key: "account",
       label: "Account",
       desc: "Financial dashboard, expenses & fund transfers",
-      icon: BarChart2,
+      icon: NAV_BY_KEY["account"].icon,
       gradient: "linear-gradient(135deg, #92400e 0%, #f59e0b 100%)",
       shadow: "rgba(245,158,11,0.35)",
       visible: canOpenModule("account", user?.role),
@@ -1727,7 +1745,7 @@ function HomeDashboard({ user, isAdmin, isProcurement, isEngineer, isVP, isOH, i
       key: "sales",
       label: "Sales",
       desc: "Pipeline, leads, deal tracking & conversion analytics",
-      icon: TrendingUp,
+      icon: NAV_BY_KEY["sales"].icon,
       gradient: "linear-gradient(135deg, #065f46 0%, #10b981 100%)",
       shadow: "rgba(16,185,129,0.35)",
       visible: canOpenModule("sales", user?.role),
@@ -1736,7 +1754,7 @@ function HomeDashboard({ user, isAdmin, isProcurement, isEngineer, isVP, isOH, i
       key: "hr",
       label: "HR",
       desc: "Human resources, attendance, payroll & team management",
-      icon: UserCog,
+      icon: NAV_BY_KEY["hr"].icon,
       gradient: "linear-gradient(135deg, #be185d 0%, #ec4899 100%)",
       shadow: "rgba(236,72,153,0.35)",
       visible: true,
@@ -1745,8 +1763,8 @@ function HomeDashboard({ user, isAdmin, isProcurement, isEngineer, isVP, isOH, i
       key: "operations",
       label: "Operations",
       desc: "Operational workflows, scheduling & process management",
-      icon: Settings2,
-      gradient: "linear-gradient(135deg, #0d9488 0%, #14b8a6 100%)",
+      icon: NAV_BY_KEY["operations"].icon,
+      gradient: "linear-gradient(135deg, #0f766e 0%, #14b8a6 100%)",
       shadow: "rgba(20,184,166,0.35)",
       visible: canOpenModule("operations", user?.role),
     },
@@ -1781,7 +1799,7 @@ function HomeDashboard({ user, isAdmin, isProcurement, isEngineer, isVP, isOH, i
       key: "users",
       label: "Manage Users",
       desc: "Create users, assign roles & manage access",
-      icon: Users,
+      icon: UserCog,
       gradient: "linear-gradient(135deg, #0f4c81 0%, #0ea5e9 100%)",
       shadow: "rgba(14,165,233,0.35)",
       visible: isAdmin || isVP || isOH,
@@ -1792,16 +1810,17 @@ function HomeDashboard({ user, isAdmin, isProcurement, isEngineer, isVP, isOH, i
   return (
     <div style={{ minHeight: "calc(100vh - 108px)", background: "#f1f5f9", display: "flex", flexDirection: "column", alignItems: "center", padding: "24px 16px 40px" }}>
       <div style={{ marginBottom: 32, textAlign: "center", padding: "0 8px" }}>
-        <div className="home-welcome" style={{ fontSize: "var(--hz-text-2xl)", fontWeight: 800, color: "var(--hz-ink)", letterSpacing: -0.5 }}>Welcome to Happizo CloudDesk</div>
-        <div style={{ fontSize: "var(--hz-text-md)", color: "var(--hz-ink-2)", marginTop: 8 }}>Select a module to get started</div>
+        <div className="home-welcome" style={{ fontSize: 40, fontWeight: 800, color: "var(--hz-ink)", letterSpacing: -0.8, lineHeight: 1.15 }}>Welcome to Happizo CloudDesk</div>
+        <div style={{ fontSize: "var(--hz-text-lg)", color: "var(--hz-ink-2)", marginTop: 10 }}>Select a module to get started</div>
       </div>
 
+      {/* Every module in two rows: half the modules per row (rounded up). Phones keep two per row (mobile.css). */}
       <div className="home-module-grid" style={{
         display: "grid",
-        gridTemplateColumns: `repeat(${Math.min(modules.length, 4)}, 1fr)`,
-        gap: 20,
+        gridTemplateColumns: `repeat(${Math.max(1, Math.ceil(modules.length / 2))}, minmax(0, 1fr))`,
+        gap: 22,
         width: "100%",
-        maxWidth: 960,
+        maxWidth: Math.max(1100, Math.ceil(modules.length / 2) * 310),
       }}>
         {modules.map(({ key, label, desc, icon: Icon, gradient, shadow, action }) => {
           const cardStyle = {
@@ -1809,7 +1828,7 @@ function HomeDashboard({ user, isAdmin, isProcurement, isEngineer, isVP, isOH, i
             background: "#fff",
             border: "1.5px solid #e2e8f0",
             borderRadius: 20,
-            padding: "32px 24px",
+            padding: "34px 18px 28px",
             cursor: "pointer",
             textAlign: "center",
             textDecoration: "none",
@@ -1825,19 +1844,19 @@ function HomeDashboard({ user, isAdmin, isProcurement, isEngineer, isVP, isOH, i
           const hoverOut = e => { e.currentTarget.style.transform = ""; e.currentTarget.style.boxShadow = "0 2px 12px rgba(15,23,42,.07)"; };
           const inner = (
             <>
-              <div style={{ position: "relative", width: 72, height: 72, borderRadius: 20, background: gradient, display: "flex", alignItems: "center", justifyContent: "center", boxShadow: tileCounts[key] ? `0 0 0 4px #fecaca, 0 8px 24px ${shadow}` : `0 8px 24px ${shadow}` }}>
-                <Icon size={32} color="#fff" strokeWidth={1.8} />
+              <div style={{ position: "relative", width: 132, height: 132, borderRadius: 34, background: gradient, display: "flex", alignItems: "center", justifyContent: "center", boxShadow: tileCounts[key] ? `0 0 0 4px #fecaca, 0 8px 24px ${shadow}` : `0 8px 24px ${shadow}` }}>
+                <Icon size={68} color="#fff" strokeWidth={1.6} />
                 {tileCounts[key] > 0 && (
-                  <span title={`${tileCounts[key]} waiting on you`} style={{ position: "absolute", top: -10, right: -10, minWidth: 28, height: 28, padding: "0 7px", boxSizing: "border-box", borderRadius: 999, background: "#dc2626", color: "var(--hz-on-dark)", border: "2.5px solid #fff", fontSize: "var(--hz-text-md)", fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", lineHeight: 1, boxShadow: "0 2px 8px rgba(220,38,38,.5)" }}>
+                  <span title={`${tileCounts[key]} waiting on you`} style={{ position: "absolute", top: -10, right: -10, minWidth: 34, height: 34, padding: "0 7px", boxSizing: "border-box", borderRadius: 999, background: "#dc2626", color: "var(--hz-on-dark)", border: "2.5px solid #fff", fontSize: "var(--hz-text-md)", fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", lineHeight: 1, boxShadow: "0 2px 8px rgba(220,38,38,.5)" }}>
                     {tileCounts[key] > 99 ? "99+" : tileCounts[key]}
                   </span>
                 )}
               </div>
               <div>
-                <div className="mod-label" style={{ fontSize: "var(--hz-text-md)", fontWeight: 700, color: "var(--hz-ink)", marginBottom: 4 }}>{label}</div>
-                <div className="mod-desc" style={{ fontSize: "var(--hz-text-sm)", color: "var(--hz-ink-2)", lineHeight: 1.5 }}>{desc}</div>
+                <div className="mod-label" style={{ fontSize: "var(--hz-text-xl)", fontWeight: 800, color: "var(--hz-ink)", marginBottom: 6 }}>{label}</div>
+                <div className="mod-desc" style={{ fontSize: "var(--hz-text-md)", color: "var(--hz-ink-2)", lineHeight: 1.5 }}>{desc}</div>
               </div>
-              <div style={{ fontSize: "var(--hz-text-sm)", fontWeight: 600, color: "#6366f1", marginTop: 2 }}>Open →</div>
+              <div style={{ fontSize: "var(--hz-text-md)", fontWeight: 700, color: "#6366f1", marginTop: 2 }}>Open →</div>
             </>
           );
           // Route modules are real links to …/#<key> — Ctrl/⌘/middle/Shift-click opens a
@@ -1989,7 +2008,7 @@ function Dashboard({ user, onLogout: handleLogout }) {
   }, [user?.role]);
 
   const readTabFromHash = useCallback(() => {
-    const h = (typeof window !== "undefined" ? window.location.hash : "").replace(/^#\/?/, "").toLowerCase();
+    const h = typeof window !== "undefined" ? hashModule() : "";   // module part only — "?…" holds the screen inside it
     const normalized = h === "happizo info" ? "happizo-info" : h;
     return allowedTabs.has(normalized) ? normalized : "home";
   }, [allowedTabs]);
@@ -2015,13 +2034,20 @@ function Dashboard({ user, onLogout: handleLogout }) {
     return () => window.removeEventListener("hashchange", onHash);
   }, [readTabFromHash]);
 
-  // state → hash + per-tab data load + tab title (so each browser tab is identifiable)
-  useEffect(() => {
-    const desired = mainTab === "home" ? "" : "#" + (mainTab === "happizo-info" ? "Happizo Info" : mainTab);
-    if ((window.location.hash || "") !== desired) {
+  // state → hash. Only the module part is compared: the "?…" after it belongs to the screen inside the module
+  // (tabs, open project — see nav.js) and is kept. A layout effect, so a new module's hash is in place before
+  // that module's own (passive) effects write their params.
+  useLayoutEffect(() => {
+    const current = hashModule() === "happizo info" ? "happizo-info" : hashModule();
+    if ((mainTab === "home" ? "" : mainTab) !== current) {
       // pushState so the browser Back button walks modules; hashchange stays in sync either way
+      const desired = mainTab === "home" ? "" : moduleHref(mainTab);
       window.history.pushState(null, "", desired || window.location.pathname + window.location.search);
     }
+  }, [mainTab]);
+
+  // per-tab data load + tab title (so each browser tab is identifiable)
+  useEffect(() => {
     if (mainTab === "vendors") loadVendorsTab();
     if (mainTab === "projects") fetchManagedProjects();
     const LABEL = { entries: "Procurement", vendors: "Vendors", oem: "OEM Database", projects: "Projects", account: "Account", sales: "Sales", hr: "HR", operations: "Operations", chatbot: "Chat Bot", bugs: "Bug Tracker", "happizo-info": "Happizo Info" };
@@ -2081,7 +2107,15 @@ function Dashboard({ user, onLogout: handleLogout }) {
   const [issuedQuery, setIssuedQuery]   = useState("");
   const [issuedEntries, setIssuedEntries] = useState([]);
   const [issuedLoading, setIssuedLoading] = useState(false);
-    const [headerMenu, setHeaderMenu] = useState(null);   // "data" | "user" | null — header dropdowns
+    const [headerMenu, setHeaderMenu] = useState(null);   // "data" | "user" | "modules" | null — header dropdowns
+    const [modAnchor, setModAnchor] = useState(null);     // where the module switcher button is, so its menu can sit under it
+    // The module menu is pinned to the screen; close it if the page scrolls away underneath.
+    useEffect(() => {
+      if (headerMenu !== "modules") return;
+      const close = () => setHeaderMenu(null);
+      window.addEventListener("scroll", close, true); window.addEventListener("resize", close);
+      return () => { window.removeEventListener("scroll", close, true); window.removeEventListener("resize", close); };
+    }, [headerMenu]);
   const downloadBackup = async () => {
                 showToast("Preparing backup…", "info");
                 try {
@@ -4197,7 +4231,7 @@ function Dashboard({ user, onLogout: handleLogout }) {
     // ── Header — flat white, sticky ──
     header: { background: "#ffffff", padding: "0 32px", display: "flex", alignItems: "center", justifyContent: "space-between", borderBottom: "1px solid #e2e8f0", height: 80, position: "sticky", top: 0, zIndex: 100 },
     hLeft: { display: "flex", alignItems: "center", gap: 12 },
-    hTitle: { fontFamily: "var(--hz-font-display)", fontSize: "var(--hz-text-xl)", fontWeight: 700, color: "var(--hz-ink)", letterSpacing: "-0.3px", lineHeight: 1.15 },
+    hTitle: { fontFamily: "var(--hz-font-display)", fontSize: 28, fontWeight: 800, color: "var(--hz-ink)", letterSpacing: "-0.3px", lineHeight: 1.15 },
     hSub: { fontSize: "var(--hz-text-sm)", color: "var(--hz-ink-2)", marginTop: 2, letterSpacing: 0.1 },
     hRight: { display: "flex", gap: 8, alignItems: "center" },
     hBtn: (variant) => ({
@@ -4461,9 +4495,9 @@ function Dashboard({ user, onLogout: handleLogout }) {
         {/* ─── HEADER ─── */}
         <div style={s.header} className="app-header">
           <div style={s.hLeft}>
-            <img src="https://happizo.com/assets/myimages/logo.png" alt="Happizo" style={{ height: 36, objectFit: "contain" }} />
+            <img src="https://happizo.com/assets/myimages/logo.png" alt="Happizo" style={{ height: 46, objectFit: "contain" }} />
             <div style={{ borderLeft: "1px solid #e2e8f0", paddingLeft: 12 }}>
-              <div style={s.hTitle}>{mainTab === "home" ? "Happizo CloudDesk" : mainTab === "vendors" ? "Procurement Tracker — Vendors" : mainTab === "oem" ? "Procurement Tracker — OEM Database" : mainTab === "projects" ? "Happizo Project Management Dashboard" : mainTab === "account" ? "Happizo Account Management Dashboard" : mainTab === "hr" ? "Happizo HR Dashboard" : mainTab === "operations" ? "Happizo Operations Dashboard" : mainTab === "chatbot" ? "Happizo Chat Bot" : mainTab === "bugs" ? "Happizo Bug Tracker" : mainTab === "happizo-info" ? "Happizo Info" : "Procurement Tracker"}</div>
+              <div style={s.hTitle} className="app-hTitle">{mainTab === "home" ? "Happizo CloudDesk" : mainTab === "vendors" ? "Procurement Tracker — Vendors" : mainTab === "oem" ? "Procurement Tracker — OEM Database" : mainTab === "projects" ? "Happizo Project Management Dashboard" : mainTab === "account" ? "Happizo Account Management Dashboard" : mainTab === "hr" ? "Happizo HR Dashboard" : mainTab === "operations" ? "Happizo Operations Dashboard" : mainTab === "chatbot" ? "Happizo Chat Bot" : mainTab === "bugs" ? "Happizo Bug Tracker" : mainTab === "happizo-info" ? "Happizo Info" : "Procurement Tracker"}</div>
             </div>
           </div>
           <div style={s.hRight} className="app-hright">
@@ -4555,7 +4589,7 @@ function Dashboard({ user, onLogout: handleLogout }) {
                 </div>
               )}
             </div>
-            {headerMenu && <div onClick={() => setHeaderMenu(null)} style={{ position: "fixed", inset: 0, zIndex: 40 }} />}
+            {headerMenu && headerMenu !== "modules" && <div onClick={() => setHeaderMenu(null)} style={{ position: "fixed", inset: 0, zIndex: 40 }} />}
           </div>
         </div>
 
@@ -4565,9 +4599,9 @@ function Dashboard({ user, onLogout: handleLogout }) {
             // One shared look for every tab: muted when idle, navy with an underline when active,
             // soft hover, and a refined count pill.
             const tab = (active, tone) => ({
-              border: "none", cursor: "pointer", fontFamily: "inherit", position: "relative",
+              border: "none", cursor: "pointer", fontFamily: "inherit", position: "relative", textDecoration: "none", boxSizing: "border-box",
               display: "flex", alignItems: "center", gap: 8, whiteSpace: "nowrap",
-              padding: "0 20px", height: 56, fontSize: "var(--hz-text-lg)", fontWeight: active ? 700 : 600, letterSpacing: 0.1,
+              padding: "0 22px", height: 64, fontSize: "var(--hz-text-xl)", fontWeight: active ? 800 : 600, letterSpacing: 0.1,
               color: active ? "var(--hz-primary)" : (tone || "var(--hz-ink-2)"), background: active ? "#eef3fa" : "transparent",
               borderBottom: active ? "3px solid #1e3a5f" : "3px solid transparent", marginBottom: -1,
               transition: "color .15s, background .15s",
@@ -4584,30 +4618,76 @@ function Dashboard({ user, onLogout: handleLogout }) {
             const showDocs = mainTab === "entries" && isVP;
             return (
               <>
-                <button onClick={() => setMainTab("home")} title="Home" aria-label="Home" data-active={homeActive ? "1" : undefined}
+                <a href={moduleHref("home")} onClick={inPlace(() => setMainTab("home"))} title="Home" aria-label="Home" data-active={homeActive ? "1" : undefined}
                   onMouseEnter={e => hover(e, true)} onMouseLeave={e => hover(e, false)}
                   style={{ ...tab(homeActive), padding: "0 16px" }}>
-                  <Home size={21} strokeWidth={homeActive ? 2.3 : 1.9} />
-                </button>
+                  <Home size={26} strokeWidth={homeActive ? 2.3 : 1.9} />
+                </a>
 
-                {mainTab !== "home" && !procTabs && (
-                  <>
-                    <span aria-hidden style={{ width: 1, alignSelf: "center", height: 22, background: "#e2e8f0", margin: "0 6px" }} />
-                    <button data-active="1" style={{ ...tab(true), cursor: "default" }}>{labels[mainTab] || mainTab}</button>
-                  </>
-                )}
+                {mainTab !== "home" && (() => {
+                  // Module switcher: the current module's name opens a menu of every module this role can open,
+                  // with what's waiting in each — no trip back to Home to change module.
+                  const cur = NAV_BY_KEY[navKeyOf(mainTab)];
+                  const CurIcon = cur?.icon || LayoutGrid;
+                  const counts = notifs.reduce((m, n) => { const k = navKeyOf(n.module); m[k] = (m[k] || 0) + Number(n.count || 0); return m; }, { entries: procurementPending });
+                  const items = MODULE_NAV.filter(m => canOpenModule(m.key, user?.role));
+                  const others = items.filter(m => m.key !== cur?.key).reduce((t, m) => t + (counts[m.key] || 0), 0);
+                  const open = headerMenu === "modules";
+                  return (
+                    <>
+                      <span aria-hidden style={{ width: 1, alignSelf: "center", height: 22, background: "#e2e8f0", margin: "0 6px" }} />
+                      <div style={{ position: "relative", display: "flex" }}>
+                        <button onClick={e => { const r = e.currentTarget.getBoundingClientRect(); setModAnchor({ left: Math.max(8, Math.min(r.left, window.innerWidth - 328)), top: r.bottom + 6 }); setHeaderMenu(m => m === "modules" ? null : "modules"); }} aria-haspopup="menu" aria-expanded={open}
+                          title="Switch module" data-active={procTabs ? undefined : "1"}
+                          onMouseEnter={e => hover(e, true)} onMouseLeave={e => hover(e, false)} style={{ ...tab(!procTabs), gap: 8 }}>
+                          <span style={{ width: 36, height: 36, borderRadius: 10, background: cur?.color || "#64748b", display: "inline-flex", alignItems: "center", justifyContent: "center", flex: "none" }}>
+                            <CurIcon size={22} color="#fff" strokeWidth={2.1} />
+                          </span>
+                          {cur?.label || labels[mainTab] || mainTab}
+                          {others > 0 && <span title={`${others} waiting in other modules`} style={{ width: 8, height: 8, borderRadius: 99, background: "#dc2626" }} />}
+                          <ChevronDown size={15} strokeWidth={2.2} style={{ opacity: .6, transform: open ? "rotate(180deg)" : "none", transition: "transform .15s" }} />
+                        </button>
+                        {open && (<>
+                          <div onClick={() => setHeaderMenu(null)} style={{ position: "fixed", inset: 0, zIndex: 1000 }} />
+                          <div role="menu" aria-label="Modules" style={{ position: "fixed", top: modAnchor?.top ?? 120, left: modAnchor?.left ?? 8, zIndex: 1001, width: 320, maxHeight: `calc(100vh - ${(modAnchor?.top ?? 120) + 12}px)`, overflowY: "auto", maxWidth: "calc(100vw - 24px)", background: "#fff", border: "1px solid #e2e8f0", borderRadius: 14, boxShadow: "0 16px 40px rgba(15,23,42,.16)", padding: 6 }}>
+                            <div style={{ padding: "6px 10px 8px", fontSize: "var(--hz-text-2xs)", fontWeight: 700, color: "var(--hz-muted)", textTransform: "uppercase", letterSpacing: .4 }}>Go to module</div>
+                            {items.map(m => {
+                              const Icon = m.icon; const active = m.key === cur?.key;
+                              return (
+                                <a key={m.key} role="menuitem" className="hmenu-item" href={moduleHref(m.key)} onClick={inPlace(() => { setHeaderMenu(null); setMainTab(m.key); })}
+                                  style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", boxSizing: "border-box", textDecoration: "none", border: "none", borderRadius: 10, padding: "8px 10px", cursor: "pointer", fontFamily: "inherit", textAlign: "left",
+                                    background: active ? "#f1f5f9" : "transparent", fontSize: "var(--hz-text-lg)", fontWeight: active ? 800 : 600, color: "var(--hz-ink)" }}>
+                                  <span style={{ width: 44, height: 44, borderRadius: 12, background: `linear-gradient(135deg, ${m.grad[0]}, ${m.grad[1]})`, display: "inline-flex", alignItems: "center", justifyContent: "center", flex: "none" }}>
+                                    <Icon size={26} color="#fff" strokeWidth={1.9} />
+                                  </span>
+                                  <span style={{ flex: 1 }}>{m.label}</span>
+                                  {counts[m.key] > 0 && pill(counts[m.key])}
+                                  {active && <Check size={16} color="#0d9488" strokeWidth={2.6} />}
+                                </a>
+                              );
+                            })}
+                            <div style={{ height: 1, background: "#f1f5f9", margin: "6px 4px" }} />
+                            <a role="menuitem" className="hmenu-item" href={moduleHref("home")} onClick={inPlace(() => { setHeaderMenu(null); setMainTab("home"); })}
+                              style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", boxSizing: "border-box", textDecoration: "none", border: "none", borderRadius: 10, padding: "8px 10px", cursor: "pointer", fontFamily: "inherit", textAlign: "left", background: "transparent", fontSize: "var(--hz-text-sm)", fontWeight: 600, color: "var(--hz-ink-2)" }}>
+                              <Home size={22} strokeWidth={2} style={{ margin: "0 11px" }} /> All modules (Home)
+                            </a>
+                          </div>
+                        </>)}
+                      </div>
+                    </>
+                  );
+                })()}
                 {procTabs && (
                   <>
-                    <span aria-hidden style={{ width: 1, alignSelf: "center", height: 22, background: "#e2e8f0", margin: "0 6px" }} />
-                    <button onClick={() => setMainTab("entries")} data-active={mainTab === "entries" ? "1" : undefined}
+                    <a href={moduleHref("entries")} onClick={inPlace(() => setMainTab("entries"))} data-active={mainTab === "entries" ? "1" : undefined}
                       onMouseEnter={e => hover(e, true)} onMouseLeave={e => hover(e, false)} style={tab(mainTab === "entries")}>
-                      <FileText size={18} strokeWidth={2} /> Procurement Entries
-                    </button>
+                      <FileText size={18} strokeWidth={2} /> Entries
+                    </a>
                     {canOpenModule("vendors", user?.role) && (
-                      <button onClick={() => setMainTab("vendors")} data-active={mainTab === "vendors" || mainTab === "oem" ? "1" : undefined}
+                      <a href={moduleHref("vendors")} onClick={inPlace(() => setMainTab("vendors"))} data-active={mainTab === "vendors" || mainTab === "oem" ? "1" : undefined}
                         onMouseEnter={e => hover(e, true)} onMouseLeave={e => hover(e, false)} style={tab(mainTab === "vendors" || mainTab === "oem")}>
                         <Building2 size={18} strokeWidth={2} /> Vendors {pill(pendingVendorCount)}
-                      </button>
+                      </a>
                     )}
                   </>
                 )}
@@ -4673,14 +4753,14 @@ function Dashboard({ user, onLogout: handleLogout }) {
             {[["vendors", "Vendor Management"], ["oem", "OEM Database"]].map(([key, label]) => {
               const active = mainTab === key;
               return (
-                <button key={key} onClick={() => setMainTab(key)}
+                <a key={key} href={moduleHref(key)} onClick={inPlace(() => setMainTab(key))}
                   style={{
-                    border: active ? "none" : "1.5px solid #e2e8f0", borderRadius: 20, padding: "6px 15px",
+                    border: active ? "none" : "1.5px solid #e2e8f0", borderRadius: 20, padding: "6px 15px", textDecoration: "none",
                     background: active ? "#1e3a5f" : "#fff", color: active ? "var(--hz-on-dark)" : "var(--hz-ink-2)",
                     fontWeight: active ? 700 : 600, fontSize: "var(--hz-text-md)", cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap",
                   }}>
                   {label}
-                </button>
+                </a>
               );
             })}
           </div>

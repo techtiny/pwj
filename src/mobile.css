@@ -152,10 +152,15 @@ html, body, #root { max-width: 100vw; overflow-x: hidden; }
     gap: 12px !important;
     padding: 0 12px !important;
   }
-  .home-module-grid button { padding: 18px 10px !important; }
-  .home-module-grid button > div:first-child {
-    width: 48px !important;
-    height: 48px !important;
+  .home-module-grid > a, .home-module-grid > button { padding: 18px 10px !important; }
+  .home-module-grid > a > div:first-child, .home-module-grid > button > div:first-child {
+    width: 88px !important;
+    height: 88px !important;
+    border-radius: 24px !important;
+  }
+  .home-module-grid > a > div:first-child > svg, .home-module-grid > button > div:first-child > svg {
+    width: 46px !important;
+    height: 46px !important;
   }
   .home-module-grid .mod-label { font-size: var(--hz-text-sm) !important; }
   .home-module-grid .mod-desc { display: none !important; }

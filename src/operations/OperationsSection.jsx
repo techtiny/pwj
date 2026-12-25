@@ -11,6 +11,7 @@ import ProjectBudget, { BUDGET_ROLES } from "./ProjectBudget";
 import ProjectCashFlow from "./ProjectCashFlow";
 import ProjectDlr from "./ProjectDlr";
 import NavBar from "../NavBar";
+import { navParams, setNavParams, hrefWithParams, isNewTabClick, liveHref } from "../nav";
 import { getRecentEntries } from "./operationsApi";
 import { DeleteBtn, ApproveBtn, RejectBtn } from "../ActionButtons";
 
@@ -314,6 +315,21 @@ export default function OperationsSection({ user, onCreateFromBOQ }) {
   useEffect(() => { if (tab === "dlr") setDlrMounted(true); }, [tab]);
   const resetMoneyTabs = () => { setBudgetDirty(false); setBudgetMounted(false); setCashDirty(false); setCashMounted(false); setDlrDirty(false); setDlrMounted(false); };
   const openProject = (project) => { setScheduleRev(""); setTab(homeTab); setPlanningDirty(false); resetMoneyTabs(); setSelectedProject(project); };
+  // Open project lives in the address bar (#operations?project=14), so a project can be opened in a new
+  // browser tab or survive a refresh.
+  const linkedProject = useRef(navParams().get("project"));
+  useEffect(() => {
+    if (!linkedProject.current || !projects.length) return;
+    const p = projects.find(x => String(x.id) === linkedProject.current);
+    linkedProject.current = null;
+    if (p) openProject(p);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projects]);
+  useEffect(() => {
+    if (linkedProject.current) return;                // still waiting to open the linked project
+    setNavParams({ project: selectedProject?.id ?? null });
+  }, [selectedProject?.id]);
+  useEffect(() => () => setNavParams({ project: null }), []);
   const closeProject = () => {
     if (planningDirty && !window.confirm("The project schedule has unsaved changes. Leave without saving?")) return;
     if (budgetDirty && !window.confirm("The project budget has unsaved changes. Leave without saving?")) return;
@@ -940,6 +956,18 @@ const headSt = { ...cellSt, fontSize: "var(--hz-text-xs)", fontWeight: 700, colo
 // One card per project type, laid out like the "Projects - Operations" sheet:
 // Sl No / Project Name / Project Location. Projects with no (or an unknown)
 // type are listed separately with a picker so they can be categorised.
+// Project name links: plain click opens in place (onOpen, or the row's own click), Ctrl/⌘/middle-click
+// opens the project in a new browser tab.
+const projectHref = (p) => hrefWithParams({ project: p.id, "project-menu": null });
+const projectLink = (p, onOpen) => ({
+  ...liveHref(() => projectHref(p)),
+  onClick: e => {
+    if (isNewTabClick(e)) { e.stopPropagation(); return; }
+    e.preventDefault();
+    if (onOpen) onOpen(p);           // otherwise the row's click opens it
+  },
+});
+
 function ProjectsByType({ projects, totalCount, loading, search, setSearch, onOpen, onAssignType, error }) {
   const grouped = useMemo(() => {
     const m = Object.fromEntries(PROJECT_TYPES.map(t => [t, []]));
@@ -1003,9 +1031,9 @@ function ProjectsByType({ projects, totalCount, loading, search, setSearch, onOp
                       <tr key={p.id}>
                         <td style={cellSt}>{i + 1}</td>
                         <td style={cellSt}>
-                          <button onClick={() => onOpen(p)} style={{ border: "none", background: "none", padding: 0, fontFamily: "inherit", fontSize: "var(--hz-text-sm)", fontWeight: 600, color: "#0d9488", cursor: "pointer", textAlign: "left" }}>
+                          <a {...projectLink(p, onOpen)} style={{ textDecoration: "none", border: "none", background: "none", padding: 0, fontFamily: "inherit", fontSize: "var(--hz-text-sm)", fontWeight: 600, color: "#0d9488", cursor: "pointer", textAlign: "left" }}>
                             {p.name}
-                          </button>
+                          </a>
                         </td>
                         <td style={cellSt}>{p.location || "—"}</td>
                         <td style={cellSt}>
@@ -1049,11 +1077,15 @@ function TypeCard({ type, projects, onOpen }) {
           {projects.length === 0 ? (
             <tr><td colSpan={3} style={{ ...cellSt, color: "var(--hz-faint)", textAlign: "center", padding: "18px 12px" }}>No projects</td></tr>
           ) : projects.map((p, i) => (
-            <tr key={p.id} onClick={() => onOpen(p)} style={{ cursor: "pointer" }}
+            <tr key={p.id} onClick={e => { if (!isNewTabClick(e)) onOpen(p); }}
+              onAuxClick={e => { if (e.button === 1 && e.target.tagName !== "A") window.open(projectHref(p), "_blank"); }}
+              style={{ cursor: "pointer" }}
               onMouseEnter={e => (e.currentTarget.style.background = "#f8fafc")}
               onMouseLeave={e => (e.currentTarget.style.background = "")}>
               <td style={cellSt}>{i + 1}</td>
-              <td style={{ ...cellSt, fontWeight: 600, color: "#0d9488" }}>{p.name}</td>
+              <td style={{ ...cellSt, fontWeight: 600 }}>
+                <a {...projectLink(p)} style={{ color: "#0d9488", textDecoration: "none" }}>{p.name}</a>
+              </td>
               <td style={cellSt}>{p.location || "—"}</td>
             </tr>
           ))}
