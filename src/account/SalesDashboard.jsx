@@ -7,6 +7,7 @@ import { salesApi, formatLakh } from "./accountApi";
 
 const STAGES = [
   { key: "PROSPECT",    label: "Prospect",    color: "#6366f1" },
+  { key: "NOT_VIABLE",  label: "Not Viable",  color: "#64748b" },
   { key: "QUALIFIED",   label: "Qualified",   color: "#3b82f6" },
   { key: "PROPOSAL",    label: "Proposal",    color: "#f59e0b" },
   { key: "NEGOTIATION", label: "Negotiation", color: "#f97316" },
@@ -86,7 +87,7 @@ export default function SalesDashboard() {
     .map(s => ({ name: s.label, value: summary.stages?.[s.key]?.count || 0, color: s.color }))
     .filter(d => d.value > 0);
 
-  const funnelData = STAGES.filter(s => s.key !== "LOST").map(s => ({
+  const funnelData = STAGES.filter(s => s.key !== "LOST" && s.key !== "NOT_VIABLE").map(s => ({
     name: s.label,
     value: summary.stages?.[s.key]?.count || 0,
     fill: s.color,

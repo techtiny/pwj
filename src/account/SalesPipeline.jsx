@@ -5,6 +5,7 @@ import { usersApi } from "../hr/hrApi";
 
 const STAGES = [
   { key: "PROSPECT",    label: "Prospect",    color: "#6366f1", bg: "#eef2ff" },
+  { key: "NOT_VIABLE",  label: "Not Viable",  color: "#64748b", bg: "#f1f5f9" },
   { key: "QUALIFIED",   label: "Qualified",   color: "#3b82f6", bg: "#eff6ff" },
   { key: "PROPOSAL",    label: "Proposal",    color: "#f59e0b", bg: "#fffbeb" },
   { key: "NEGOTIATION", label: "Negotiation", color: "#f97316", bg: "#fff7ed" },
@@ -23,8 +24,9 @@ const EMPTY_FORM = {
 };
 
 function stageOf(key) { return STAGES.find(s => s.key === key) || STAGES[0]; }
-// Forward moves: each stage goes to the next one; Negotiation closes as either Won or Lost; Won / Lost are final.
-const NEXT = { PROSPECT: ["QUALIFIED"], QUALIFIED: ["PROPOSAL"], PROPOSAL: ["NEGOTIATION"], NEGOTIATION: ["WON", "LOST"] };
+// Forward moves: each stage goes to the next one; a Prospect can be dropped as Not Viable;
+// Negotiation closes as either Won or Lost; Not Viable / Won / Lost are final.
+const NEXT = { PROSPECT: ["QUALIFIED", "NOT_VIABLE"], QUALIFIED: ["PROPOSAL"], PROPOSAL: ["NEGOTIATION"], NEGOTIATION: ["WON", "LOST"] };
 const fmtDate = (d) => (d ? new Date(`${String(d).slice(0, 10)}T00:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 const prettySource = (s) => (!s ? "—" : s.toUpperCase() === s ? s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, " ").replace(/ \w/g, c => c.toUpperCase()) : s);
 
