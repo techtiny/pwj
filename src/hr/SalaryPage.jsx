@@ -45,6 +45,7 @@ const SHEET_COLS = [
   { k: "pf", l: "PF", money: true, total: true },
   { k: "pt", l: "PT", money: true, total: true },
   { k: "advanceDeduction", l: "Advance", money: true, total: true },
+  { k: "otherDeduction", l: "Other Ded", lines: ["Other", "Ded"], money: true, total: true },
   { k: "totalDed", l: "Total Ded", money: true, total: true },
   { k: "takeHome", l: "Take Home", money: true, total: true, bold: true, color: "var(--hz-ink)" },
   { k: "employer", l: "Employer", money: true, total: true },
@@ -243,7 +244,7 @@ tr.t td{background:#f1f5f9}p.ap{font-size:11px;margin:10px 0 0}</style></head><b
       ["Fixed Total Ded", "fixedTotalDed"], ["Fixed Take Home", "fixedTakeHome"],
       ["Fixed Employer", "fixedEmployer"], ["Fixed CTC", "fixedCtc"],
       ["Gross", "gross"], ["Basic", "basic"], ["HRA", "hra"], ["Other Allow", "otherAllowance"],
-      ["PF", "pf"], ["PT", "pt"], ["Advance", "advanceDeduction"], ["Total Ded", "totalDed"], ["Take Home", "takeHome"],
+      ["PF", "pf"], ["PT", "pt"], ["Advance", "advanceDeduction"], ["Other Deduction", "otherDeduction"], ["Other Deduction For", "otherDeductionNote"], ["Total Ded", "totalDed"], ["Take Home", "takeHome"],
       ["Employer", "employer"], ["CTC", "ctc"], ["Remarks", "remarks"],
     ];
     const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
@@ -297,6 +298,8 @@ tr.t td{background:#f1f5f9}p.ap{font-size:11px;margin:10px 0 0}</style></head><b
         extraWorkingDays: form.extraWorkingDays === "" ? null : Number(form.extraWorkingDays),
         manualLopDays: form.manualLopDays === "" ? null : Number(form.manualLopDays),
         manualWorkingDays: form.manualWorkingDays === "" ? null : Number(form.manualWorkingDays),
+        otherDeduction: form.otherDeduction === "" ? null : Number(form.otherDeduction),
+        otherDeductionNote: form.otherDeductionNote?.trim() || null,
         remarks: form.remarks?.trim() || null,
         finalized: form.finalized,
         actionBy: user?.fullName || user?.username,
@@ -609,6 +612,8 @@ function AdjustModal({ row, monthLabel, busy, onClose, onSubmit, canRegularize, 
     extraWorkingDays: "",
     manualLopDays: "",
     manualWorkingDays: "",
+    otherDeduction: Number(row.otherDeduction) > 0 ? String(Number(row.otherDeduction)) : "",
+    otherDeductionNote: row.otherDeductionNote || "",
     remarks: row.remarks || "",
     finalized: !!row.finalized,
   });
@@ -653,6 +658,25 @@ function AdjustModal({ row, monthLabel, busy, onClose, onSubmit, canRegularize, 
       <Field label="Manual working days (joiners / mid-month exits / waivers)">
         <input type="number" step="0.5" value={form.manualWorkingDays} onChange={(e) => setForm((f) => ({ ...f, manualWorkingDays: e.target.value }))} style={{ ...inputS, width: "100%" }} placeholder="auto" />
       </Field>
+      <Field label="Other deduction (₹) — fine, recovery, damage, etc. Taken off this month's take home">
+        <input type="number" min="0" step="0.01" value={form.otherDeduction} onChange={(e) => setForm((f) => ({ ...f, otherDeduction: e.target.value }))} style={{ ...inputS, width: "100%" }} placeholder="0" />
+      </Field>
+      {Number(form.otherDeduction) > 0 && (
+        <Field label="Deduction for">
+          <input value={form.otherDeductionNote} maxLength={200} onChange={(e) => setForm((f) => ({ ...f, otherDeductionNote: e.target.value }))} style={{ ...inputS, width: "100%" }} placeholder="e.g. Tool damage recovery" />
+        </Field>
+      )}
+      {(() => {
+        const prev = Number(row.otherDeduction || 0), next = Number(form.otherDeduction || 0);
+        if (!(next >= 0) || prev === next) return null;
+        const th = Number(row.takeHome || 0) + prev - next;
+        return (
+          <div style={{ fontSize: "var(--hz-text-sm)", color: th < 0 ? "#b91c1c" : "#0f766e", background: th < 0 ? "#fef2f2" : "#f0fdfa", border: `1px solid ${th < 0 ? "#fecaca" : "#99f6e4"}`, borderRadius: 8, padding: "8px 10px", marginBottom: 12 }}>
+            Take home: ₹{Number(row.takeHome || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })} → <b>₹{th.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</b>
+            {th < 0 ? " — more than this month's pay" : ""}
+          </div>
+        );
+      })()}
       <Field label="Remarks">
         <textarea value={form.remarks} onChange={(e) => setForm((f) => ({ ...f, remarks: e.target.value }))} style={{ ...inputS, width: "100%", minHeight: 60, resize: "vertical" }} placeholder="e.g. 2 days leave - 1 CL, 1 Sunday working" />
       </Field>

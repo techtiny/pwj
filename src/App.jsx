@@ -2,7 +2,7 @@ import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } fr
 import { hashModule, moduleHref, inPlace } from "./nav";
 import html2pdf from "html2pdf.js";
 import AccountSection from "./account/AccountSection";
-import { FileText, Building2, FolderKanban, BarChart2, Home, Users, UserCog, Settings2, Bot, TrendingUp, HardHat, Handshake, IndianRupee, ShoppingCart, Building, LayoutGrid, Download, Clock, FileCheck, Database, Plus, LogOut, Bug, Info, Lock, Mail, Upload, ChevronDown, Check, X, Pause, Bell, ChevronRight } from "lucide-react";
+import { Search, FileText, Building2, FolderKanban, BarChart2, Home, Users, UserCog, Settings2, Bot, TrendingUp, HardHat, Handshake, IndianRupee, ShoppingCart, Building, LayoutGrid, Download, Clock, FileCheck, Database, Plus, LogOut, Bug, Info, Lock, Mail, Upload, ChevronDown, Check, X, Pause, Bell, ChevronRight } from "lucide-react";
 import SalesPage from "./account/SalesPage";
 import HRSection from "./hr/HRSection";
 import { AttendanceIconButton, TodayAttendanceCard, EXCLUDED_USERNAMES as ATTENDANCE_EXEMPT_USERNAMES } from "./hr/AttendancePage";
@@ -2014,6 +2014,8 @@ function Dashboard({ user, onLogout: handleLogout }) {
   }, [allowedTabs]);
 
   const [mainTab, setMainTab] = useState(readTabFromHash);
+  const [projSearch, setProjSearch] = useState("");          // Project Management table search
+  const [projShowInactive, setProjShowInactive] = useState(false);
   const [happizoInfoTab, setHappizoInfoTab] = useState("general"); // "general" | "policies" | "sop"
   // Pending HR / Accounts approvals waiting on this user — drives the red counts on the Home tiles and on the matching
   // tabs inside HR and Account. Loaded after login, refreshed on every module switch and every couple of minutes.
@@ -4265,13 +4267,14 @@ function Dashboard({ user, onLogout: handleLogout }) {
     sel: { background: "#fff", border: "1.5px solid #e2e8f0", borderRadius: 10, padding: "12px 34px 12px 14px", fontSize: "var(--hz-text-md)", outline: "none", cursor: "pointer", fontFamily: "inherit", color: "var(--hz-ink)", appearance: "none", backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath fill='%23000' d='M5 7L0 2h10z'/%3E%3C/svg%3E\")", backgroundRepeat: "no-repeat", backgroundPosition: "right 12px center" },
     resultCount: { marginLeft: "auto", background: "#f8fafc", color: "var(--hz-ink)", borderRadius: 20, padding: "8px 18px", fontSize: "var(--hz-text-md)", fontWeight: 600, border: "1px solid #e2e8f0" },
     // ── Table ──
-    tableWrap: { margin: "0 32px 24px", background: "#ffffff", borderRadius: 12, overflow: "hidden", border: "1px solid #e2e8f0" },
-    table: { width: "100%", borderCollapse: "collapse", fontSize: "var(--hz-text-lg)" },
+    // Table and its frame shrink to the columns' content (no stretched-out empty space), up to the page width.
+    tableWrap: { margin: "0 32px 24px", background: "#ffffff", borderRadius: 12, overflow: "hidden", border: "1px solid #e2e8f0", width: "fit-content", maxWidth: "calc(100% - 64px)", boxSizing: "border-box" },
+    table: { width: "auto", borderCollapse: "collapse", fontSize: 24 },
     th: { background: "#f8fafc", padding: "12px 14px", textAlign: "left", fontFamily: "var(--hz-font)", fontWeight: 700, fontSize: "var(--hz-text-lg)", color: "var(--hz-ink-2)", textTransform: "uppercase", letterSpacing: 0.5, borderBottom: "1px solid #e2e8f0", whiteSpace: "nowrap", cursor: "pointer", userSelect: "none" },
-    td: { padding: "12px 14px", color: "var(--hz-ink)", verticalAlign: "middle", borderBottom: "1px solid #f1f5f9", fontSize: "var(--hz-text-lg)", fontWeight: 500 },
-    badge: (m) => ({ display: "inline-flex", alignItems: "center", gap: 5, background: m?.bg || "#f1f5f9", color: m?.color || "var(--hz-muted)", borderRadius: 5, padding: "3px 10px", fontSize: "var(--hz-text-sm)", fontWeight: 600, whiteSpace: "nowrap" }),
+    td: { padding: "15px 18px", color: "var(--hz-ink)", verticalAlign: "middle", borderBottom: "1px solid #f1f5f9", fontSize: 24, fontWeight: 500 },
+    badge: (m) => ({ display: "inline-flex", alignItems: "center", gap: 5, background: m?.bg || "#f1f5f9", color: m?.color || "var(--hz-muted)", borderRadius: 5, padding: "4px 11px", fontSize: "var(--hz-text-md)", fontWeight: 600, whiteSpace: "nowrap" }),
     dot: (c) => ({ width: 6, height: 6, borderRadius: "50%", background: c, flexShrink: 0 }),
-    approveBtn: { background: "#1e3a5f", border: "none", borderRadius: 6, padding: "6px 14px", color: "var(--hz-on-dark)", fontSize: "var(--hz-text-sm)", fontWeight: 600, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" },
+    approveBtn: { background: "#1e3a5f", border: "none", borderRadius: 6, padding: "7px 15px", color: "var(--hz-on-dark)", fontSize: "var(--hz-text-md)", fontWeight: 600, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" },
     // ── Pagination ──
     paginationRow: { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 32px 24px" },
     pageInfo: { fontSize: "var(--hz-text-md)", color: "var(--hz-ink)" },
@@ -4417,7 +4420,7 @@ function Dashboard({ user, onLogout: handleLogout }) {
           .dep-tile:nth-child(3n) { border-right: none !important; }
           .dep-tile:nth-last-child(-n+3) { border-bottom: none; }
           .app-filterbar { padding: 10px 12px !important; gap: 8px !important; }
-          .app-tablewrap { margin: 0 8px 14px !important; }
+          .app-tablewrap { margin: 0 8px 14px !important; max-width: calc(100% - 16px) !important; }
           .app-pagination { padding: 10px 12px 18px !important; flex-direction: column !important; align-items: flex-start !important; gap: 8px !important; }
           .app-errbanner { margin: 10px 10px !important; }
         }
@@ -4428,7 +4431,7 @@ function Dashboard({ user, onLogout: handleLogout }) {
         /* Mobile/tablet, any orientation: compact the entries table enough that every column
            fits in one view instead of needing the horizontal scroll it falls back to otherwise. */
         @media (max-width: 1024px) {
-          .app-tablewrap { margin: 0 8px 14px !important; }
+          .app-tablewrap { margin: 0 8px 14px !important; max-width: calc(100% - 16px) !important; }
           .app-tablewrap table { font-size: 11px !important; }
           .app-tablewrap th { padding: 6px 5px !important; font-size: 10.5px !important; letter-spacing: 0.2px !important; }
           .app-tablewrap td { padding: 6px 5px !important; font-size: 11px !important; }
@@ -5073,7 +5076,7 @@ function Dashboard({ user, onLogout: handleLogout }) {
                         disabled={!isEligible}
                         onChange={() => toggleSelect(row.id)} style={{ cursor: isEligible ? "pointer" : "not-allowed" }} />
                     </td>
-                    <td className="freeze-col freeze-2" style={{ ...s.td, color: "var(--hz-ink-2)", fontSize: "var(--hz-text-sm)" }} onClick={() => setDetailRow(row)}>{row.id}</td>
+                    <td className="freeze-col freeze-2" style={{ ...s.td, color: "var(--hz-ink-2)", fontSize: "var(--hz-text-lg)" }} onClick={() => setDetailRow(row)}>{row.id}</td>
                     <td className="freeze-col freeze-3" style={{ ...s.td, whiteSpace: "nowrap" }} onClick={() => setDetailRow(row)}>
                       {fmtDate(row.createdAt || row.timestamp)}
                     </td>
@@ -5564,10 +5567,12 @@ function Dashboard({ user, onLogout: handleLogout }) {
                             <ApproveBtn onClick={async () => { const r = await api.approveVendor(v.id); if (r.success) { setAllVendorsStatus(a => a.map(x => x.id === v.id ? { ...x, status: "APPROVED" } : x)); setApprovedVendors(a => a.some(x => x.id === v.id) ? a.map(x => x.id === v.id ? { ...x, status: "APPROVED" } : x) : [...a, { ...v, status: "APPROVED" }]); setPendingVendorCount(c => Math.max(0, c - 1)); showToast(`${v.name} approved ✅`); } else showToast(r.message || "Failed", "error"); }} title="Approve" />
                             <RejectBtn onClick={async () => { const r = await api.rejectVendor(v.id); if (r.success) { setAllVendorsStatus(a => a.map(x => x.id === v.id ? { ...x, status: "REJECTED", active: false } : x)); setApprovedVendors(a => a.filter(x => x.id !== v.id)); setPendingVendorCount(c => Math.max(0, c - 1)); showToast(`${v.name} rejected`, "error"); } else showToast(r.message || "Failed", "error"); }} title="Reject" />
                           </>)}
-                          {(isAdmin || isVP) && (
+                          {/* Admin / VP edit any vendor. Procurement can fix and resubmit a vendor that isn't approved yet —
+                              in particular one the approver rejected. */}
+                          {((isAdmin || isVP) || ((isProcurement || isProcurementEngineer) && v.status !== "APPROVED")) && (
                             <button onClick={() => openEditVendor(v)}
-                              style={{ background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 7, padding: "5px 10px", color: "#1d4ed8", fontWeight: 700, fontSize: "var(--hz-text-sm)", cursor: "pointer", fontFamily: "inherit" }}>
-                              ✏️ Edit
+                              style={{ background: v.status === "REJECTED" ? "#fff7ed" : "#eff6ff", border: `1px solid ${v.status === "REJECTED" ? "#fed7aa" : "#bfdbfe"}`, borderRadius: 7, padding: "5px 10px", color: v.status === "REJECTED" ? "#c2410c" : "#1d4ed8", fontWeight: 700, fontSize: "var(--hz-text-sm)", cursor: "pointer", fontFamily: "inherit" }}>
+                              {v.status === "REJECTED" ? "✏️ Edit & Resubmit" : "✏️ Edit"}
                             </button>
                           )}
                           {(isAdmin || isVP) && (
@@ -5723,218 +5728,204 @@ function Dashboard({ user, onLogout: handleLogout }) {
           const addQuoteTotal  = addQuoteVal + addQuoteGstAmt;
 
           return (
-            <div style={{ padding: "28px 36px" }}>
+            <div style={{ padding: "20px 32px" }}>
               {/* Header */}
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 22 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 18 }}>
                 <div>
-                  <div style={{ fontFamily: "var(--hz-font-display)", fontSize: "var(--hz-text-xl)", fontWeight: 700, color: "var(--hz-ink)", letterSpacing: "-0.2px" }}>Project Management</div>
-                  <div style={{ fontSize: "var(--hz-text-md)", color: "var(--hz-ink-2)", marginTop: 2 }}>
+                  <div style={{ fontFamily: "var(--hz-font-display)", fontSize: "var(--hz-text-2xl)", fontWeight: 800, color: "var(--hz-ink)", letterSpacing: "-0.2px" }}>Project Management</div>
+                  <div style={{ fontSize: "var(--hz-text-lg)", color: "var(--hz-ink-2)", marginTop: 2 }}>
                     {activeProjects.length} active project{activeProjects.length !== 1 ? "s" : ""} · Engineers select from this list when creating entries
                   </div>
                 </div>
                 {!isCeo && (
                   <button onClick={openCreateProject}
-                    style={{ background: "linear-gradient(135deg,#1d4ed8,#3b82f6)", border: "none", borderRadius: 10, padding: "10px 20px", color: "var(--hz-on-dark)", fontWeight: 700, fontSize: "var(--hz-text-md)", cursor: "pointer", fontFamily: "inherit" }}>
+                    style={{ background: "linear-gradient(135deg,#1d4ed8,#3b82f6)", border: "none", borderRadius: 10, padding: "12px 24px", color: "var(--hz-on-dark)", fontWeight: 700, fontSize: "var(--hz-text-lg)", cursor: "pointer", fontFamily: "inherit" }}>
                     + Add Project
                   </button>
                 )}
               </div>
 
-              {activeProjects.length === 0 && (
-                <div style={{ textAlign: "center", padding: "48px 0", color: "var(--hz-ink-2)", fontSize: "var(--hz-text-md)" }}>
-                  No active projects yet. Click <strong>+ Add Project</strong> to get started.
-                </div>
-              )}
+              {/* Projects table */}
+              {(() => {
+                const q = projSearch.trim().toLowerCase();
+                const match = p => !q || [p.name, p.location, p.clientName, p.clientGstNo].some(v => (v || "").toLowerCase().includes(q));
+                const rows = (projShowInactive ? inactiveProjects : activeProjects).filter(match);
+                // Same header / cell look as the Procurement entries table (s.th / s.td), plus sticky header and column lines.
+                const th = { ...s.th, cursor: "default", position: "sticky", top: 0, zIndex: 1, borderRight: "1px solid #e2e8f0" };
+                const td = { ...s.td, verticalAlign: "top", borderRight: "1px solid #f1f5f9" };
+                const num = { ...td, textAlign: "right", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" };
+                const act = { borderRadius: 7, padding: "5px 12px", fontSize: "var(--hz-text-md)", fontWeight: 600, cursor: "pointer", fontFamily: "inherit", whiteSpace: "nowrap" };
+                const rupee = v => `₹${Number(v || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+                const docLink = url => url ? <a href={`${BACKEND_BASE}${url}`} target="_blank" rel="noreferrer" style={{ fontSize: "var(--hz-text-sm)", color: "#0369a1", fontWeight: 600, textDecoration: "none", whiteSpace: "nowrap" }}>📎 View</a> : null;
+                const budgetOf = p => {
+                  const budget = p.quoteValue != null ? p.quoteValue * 0.80 : null;
+                  const summary = budgetSummary[p.name] || {};
+                  const totalExp = ["material", "subcontract", "labour", "consultants", "miscellaneous"].reduce((a, k) => a + (summary[k] || 0), 0);
+                  const pct = budget > 0 ? Math.min((totalExp / budget) * 100, 100) : 0;
+                  return { budget, summary, totalExp, pct, barColor: pct >= 90 ? "#ef4444" : pct >= 75 ? "#f59e0b" : "#10b981" };
+                };
+                const CATS = [["material", "Material"], ["subcontract", "Sub-Contract"], ["labour", "Labour"], ["consultants", "Consultants"], ["miscellaneous", "Miscellaneous"]];
+                const del = p => (
+                  <DeleteBtn onClick={async () => {
+                    if (!window.confirm(`Permanently delete "${p.name}"? This cannot be undone.`)) return;
+                    const r = await api.permanentDeleteProject(p.id);
+                    if (r.success) { await fetchManagedProjects(); showToast("Project deleted ✅"); }
+                    else showToast(r.message || "Delete failed", "error");
+                  }} title="Delete" />
+                );
+                const toggleAccounts = async (p, on) => {
+                  if (!on && !window.confirm(`Remove "${p.name}" from the Accounts module?`)) return;
+                  const r = await api.toggleProjectEligible(p.id, on);
+                  if (r.success) {
+                    setManagedProjects(prev => prev.map(proj => proj.id === p.id ? { ...proj, eligibleForAccounts: on } : proj));
+                    showToast(on ? "Marked eligible for Accounts ✅" : "Removed from Accounts module");
+                  } else showToast(r.message || "Failed", "error");
+                };
+                const sumA = f => activeProjects.reduce((a, p) => a + (Number(f(p)) || 0), 0);
+                const STATS = [
+                  ["Active Projects", activeProjects.length, "#2563eb"],
+                  ["In Accounts", activeProjects.filter(p => p.eligibleForAccounts).length, "#7c3aed"],
+                  ["Total Value", rupee(sumA(p => p.totalValue)), "#16a34a"],
+                  ["Expenses", rupee(sumA(p => budgetOf(p).totalExp)), "#ef4444"],
+                  ["Est. Profit", rupee(sumA(p => p.quoteValue != null ? p.quoteValue - budgetOf(p).totalExp : 0)), "#f59e0b"],
+                  ["PO / WO Pending", activeProjects.filter(p => (p.poWoStatus || "Pending") === "Pending").length, "#92400e"],
+                ];
+                return (
+                  <>
+                    {/* Stat cards — same as the Procurement dashboard */}
+                    <div style={{ display: "flex", gap: 12, overflowX: "auto", marginBottom: 4 }}>
+                      {STATS.map(([l, v, c]) => (
+                        <div key={l} style={s.statCard(c)}>
+                          <div style={s.statLbl}>{l}</div>
+                          <div style={s.statVal}>{v}</div>
+                        </div>
+                      ))}
+                    </div>
+                    <div style={{ ...s.filterBar, padding: "18px 0" }}>
+                      <div style={s.searchWrap}>
+                        <Search size={18} style={{ ...s.searchIcon, color: "var(--hz-muted)" }} />
+                        <input value={projSearch} onChange={e => setProjSearch(e.target.value)} placeholder="Search project, location, client or GST" style={s.searchInput} />
+                      </div>
+                      <div style={{ display: "flex", background: "#f1f5f9", borderRadius: 10, padding: 3, gap: 2 }}>
+                        {[[false, `Active (${activeProjects.length})`], [true, `Inactive (${inactiveProjects.length})`]].map(([v, l]) => (
+                          <button key={l} onClick={() => setProjShowInactive(v)}
+                            style={{ border: "none", borderRadius: 8, padding: "9px 16px", fontSize: "var(--hz-text-md)", fontWeight: 700, cursor: "pointer", fontFamily: "inherit", background: projShowInactive === v ? "#fff" : "transparent", color: projShowInactive === v ? "var(--hz-ink)" : "var(--hz-muted)", boxShadow: projShowInactive === v ? "0 1px 2px rgba(0,0,0,.1)" : "none" }}>{l}</button>
+                        ))}
+                      </div>
+                      <div style={s.resultCount}>{rows.length} project{rows.length !== 1 ? "s" : ""}{q ? " found" : ""}</div>
+                    </div>
 
-              {/* Active project cards */}
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(420px, 1fr))", gap: 16, marginBottom: 28 }}>
-                {activeProjects.map(p => (
-                  <div key={p.id} style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 14, padding: "18px 20px", boxShadow: "0 1px 4px rgba(0,0,0,.06)" }}>
-                    {/* Card header */}
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 12 }}>
-                      <div>
-                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                          <div style={{ fontWeight: 800, fontSize: "var(--hz-text-md)", color: "var(--hz-ink)" }}>{p.name}</div>
-                          {p.eligibleForAccounts && (
-                            <span style={{ background: "#ede9fe", color: "#7c3aed", borderRadius: 20, padding: "2px 8px", fontSize: "var(--hz-text-xs)", fontWeight: 700, letterSpacing: 0.3 }}>Accounts ✓</span>
+                    <div style={{ ...s.tableWrap, margin: "0 0 28px", maxWidth: "100%", overflow: "auto", maxHeight: "calc(100vh - 400px)" }}>
+                      <table style={{ ...s.table, borderCollapse: "separate", borderSpacing: 0 }}>
+                        <thead>
+                          <tr>
+                            <th style={{ ...th, width: 40 }}>#</th>
+                            <th style={th}>Project</th>
+                            <th style={th}>Client</th>
+                            <th style={{ ...th, textAlign: "right" }}>Gross Value</th>
+                            <th style={{ ...th, textAlign: "right" }}>GST</th>
+                            <th style={{ ...th, textAlign: "right" }}>Total Value</th>
+                            <th style={th}>PO / WO</th>
+                            <th style={th}>Amended PO / WO</th>
+                            <th style={{ ...th, minWidth: 280 }}>Budget Utilisation</th>
+                            <th style={{ ...th, textAlign: "right" }}>Expenses</th>
+                            <th style={{ ...th, textAlign: "right" }}>Budget (80%)</th>
+                            <th style={{ ...th, textAlign: "right" }}>Est. Profit</th>
+                            <th style={th}>Added</th>
+                            <th style={{ ...th, borderRight: "none" }}>Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {rows.length === 0 && (
+                            <tr><td colSpan={14} style={{ ...td, textAlign: "center", color: "var(--hz-ink-2)", padding: "40px 12px", borderRight: "none" }}>
+                              {q ? "No projects match your search." : projShowInactive ? "No inactive projects." : <>No active projects yet. Click <strong>+ Add Project</strong> to get started.</>}
+                            </td></tr>
                           )}
-                        </div>
-                        {p.location && <div style={{ fontSize: "var(--hz-text-sm)", color: "#3b82f6", marginTop: 2 }}>📍 {p.location}</div>}
-                      </div>
-                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
-                        {!isCeo && <button onClick={() => openEditProject(p)} style={{ background: "#f1f5f9", border: "1px solid #e2e8f0", borderRadius: 7, padding: "4px 10px", fontSize: "var(--hz-text-sm)", fontWeight: 600, cursor: "pointer", color: "var(--hz-ink-2)", fontFamily: "inherit" }}>✏️ Edit</button>}
-                        {!isCeo && <button onClick={() => deactivateProject(p)} style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 7, padding: "4px 10px", fontSize: "var(--hz-text-sm)", fontWeight: 600, cursor: "pointer", color: "var(--hz-danger)", fontFamily: "inherit" }}>Deactivate</button>}
-                        {(isAdmin || isVP) && (
-                          <DeleteBtn onClick={async () => {
-                            if (!window.confirm(`Permanently delete "${p.name}"? This cannot be undone.`)) return;
-                            const r = await api.permanentDeleteProject(p.id);
-                            if (r.success) { await fetchManagedProjects(); showToast("Project deleted ✅"); }
-                            else showToast(r.message || "Delete failed", "error");
-                          }} title="Delete" />
-                        )}
-                        {(isAdmin || isVP) && !p.eligibleForAccounts && (
-                          <button
-                            onClick={async () => {
-                              const r = await api.toggleProjectEligible(p.id, true);
-                              if (r.success) {
-                                setManagedProjects(prev => prev.map(proj => proj.id === p.id ? { ...proj, eligibleForAccounts: true } : proj));
-                                showToast("Marked eligible for Accounts ✅");
-                              } else showToast(r.message || "Failed", "error");
-                            }}
-                            style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 7, padding: "4px 10px", fontSize: "var(--hz-text-sm)", fontWeight: 600, cursor: "pointer", color: "var(--hz-ink-2)", fontFamily: "inherit" }}>
-                            ＋ Add to Accounts
-                          </button>
-                        )}
-                        {(isAdmin || isVP) && p.eligibleForAccounts && (
-                          <button
-                            onClick={async () => {
-                              if (!window.confirm(`Remove "${p.name}" from the Accounts module?`)) return;
-                              const r = await api.toggleProjectEligible(p.id, false);
-                              if (r.success) {
-                                setManagedProjects(prev => prev.map(proj => proj.id === p.id ? { ...proj, eligibleForAccounts: false } : proj));
-                                showToast("Removed from Accounts module");
-                              } else showToast(r.message || "Failed", "error");
-                            }}
-                            style={{ background: "#ede9fe", border: "1px solid #c4b5fd", borderRadius: 7, padding: "4px 10px", fontSize: "var(--hz-text-sm)", fontWeight: 600, cursor: "pointer", color: "#7c3aed", fontFamily: "inherit" }}>
-                            ✓ Added to Accounts
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Client row */}
-                    {p.clientName && (
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px 16px", marginBottom: 10, paddingBottom: 10, borderBottom: "1px solid #f1f5f9" }}>
-                        <div><div style={{ fontSize: "var(--hz-text-xs)", color: "var(--hz-ink-2)", fontWeight: 700, textTransform: "uppercase" }}>Client</div><div style={{ fontSize: "var(--hz-text-sm)", fontWeight: 600, color: "var(--hz-ink)" }}>{p.clientName}</div></div>
-                        {p.clientGstNo && <div><div style={{ fontSize: "var(--hz-text-xs)", color: "var(--hz-ink-2)", fontWeight: 700, textTransform: "uppercase" }}>GST</div><div style={{ fontSize: "var(--hz-text-sm)", color: "var(--hz-ink-2)" }}>{p.clientGstNo}</div></div>}
-                      </div>
-                    )}
-
-                    {/* Financial row */}
-                    {p.projectValue != null && (
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "6px 10px", marginBottom: 10, paddingBottom: 10, borderBottom: "1px solid #f1f5f9" }}>
-                        <div><div style={{ fontSize: "var(--hz-text-xs)", color: "var(--hz-ink-2)", fontWeight: 700, textTransform: "uppercase" }}>Gross Value</div><div style={{ fontSize: "var(--hz-text-sm)", fontWeight: 600, color: "var(--hz-ink)" }}>{fmtINR(p.projectValue)}</div></div>
-                        <div><div style={{ fontSize: "var(--hz-text-xs)", color: "var(--hz-ink-2)", fontWeight: 700, textTransform: "uppercase" }}>GST</div><div style={{ fontSize: "var(--hz-text-sm)", color: "var(--hz-ink-2)" }}>{p.gstPct != null ? `${p.gstPct}%` : "—"}</div></div>
-                        <div><div style={{ fontSize: "var(--hz-text-xs)", color: "var(--hz-ink-2)", fontWeight: 700, textTransform: "uppercase" }}>Total Value</div><div style={{ fontSize: "var(--hz-text-sm)", fontWeight: 700, color: "#166534" }}>{fmtINR(p.totalValue)}</div></div>
-                      </div>
-                    )}
-
-                    {/* PO/WO row */}
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px 16px" }}>
-                      <div>
-                        <div style={{ fontSize: "var(--hz-text-xs)", color: "var(--hz-ink-2)", fontWeight: 700, textTransform: "uppercase", marginBottom: 3 }}>PO / WO</div>
-                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                          {statusBadge(p.poWoStatus)}
-                          {p.poWoDocUrl && <a href={`${BACKEND_BASE}${p.poWoDocUrl}`} target="_blank" rel="noreferrer" style={{ fontSize: "var(--hz-text-sm)", color: "#0369a1", fontWeight: 600, textDecoration: "none" }}>📎 View</a>}
-                        </div>
-                      </div>
-                      <div>
-                        <div style={{ fontSize: "var(--hz-text-xs)", color: "var(--hz-ink-2)", fontWeight: 700, textTransform: "uppercase", marginBottom: 3 }}>Amended PO / WO</div>
-                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                          {statusBadge(p.amendedPoWoStatus)}
-                          {p.amendedPoWoDocUrl && <a href={`${BACKEND_BASE}${p.amendedPoWoDocUrl}`} target="_blank" rel="noreferrer" style={{ fontSize: "var(--hz-text-sm)", color: "#0369a1", fontWeight: 600, textDecoration: "none" }}>📎 View</a>}
-                        </div>
-                      </div>
-                    </div>
-                    {/* Budget Utilisation */}
-                    {(() => {
-                      const budget = p.quoteValue != null ? p.quoteValue * 0.80 : null;
-                      const summary = budgetSummary[p.name] || {};
-                      const cats = [
-                        { key: "material",      label: "Material",       color: "#10b981" },
-                        { key: "subcontract",   label: "Sub-Contract",   color: "#8b5cf6" },
-                        { key: "labour",        label: "Labour",         color: "#3b82f6" },
-                        { key: "consultants",   label: "Consultants",    color: "#f59e0b" },
-                        { key: "miscellaneous", label: "Miscellaneous",  color: "var(--hz-ink-2)" },
-                      ];
-                      const totalExp = cats.reduce((s, c) => s + (summary[c.key] || 0), 0);
-                      const activeCats = cats.filter(c => (summary[c.key] || 0) > 0);
-                      if (activeCats.length === 0 && budget == null) return null;
-                      const pct = budget > 0 ? Math.min((totalExp / budget) * 100, 100) : 0;
-                      const barColor = pct >= 90 ? "#ef4444" : pct >= 75 ? "#f59e0b" : "#10b981";
-                      return (
-                        <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid #f1f5f9" }}>
-                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-                            <span style={{ fontSize: "var(--hz-text-xs)", color: "var(--hz-ink-2)", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em" }}>Budget Utilisation</span>
-                            <span style={{ fontSize: "var(--hz-text-sm)", fontWeight: 800, color: barColor }}>{pct.toFixed(1)}%</span>
-                          </div>
-                          <div style={{ background: "#f1f5f9", borderRadius: 100, height: 7, marginBottom: 10 }}>
-                            <div style={{ width: `${pct}%`, background: barColor, borderRadius: 100, height: "100%", transition: "width 0.4s ease" }} />
-                          </div>
-                          {activeCats.map(({ key, label, color }) => {
-                            const val = summary[key] || 0;
-                            const expPct = budget > 0 ? Math.min((val / budget) * 100, 100) : 0;
+                          {rows.map((p, i) => {
+                            const b = budgetOf(p);
+                            const profit = p.quoteValue != null ? p.quoteValue - b.totalExp : null;
+                            const inactive = !p.active;
                             return (
-                              <div key={key} style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 5 }}>
-                                <div style={{ width: 8, height: 8, borderRadius: "50%", background: color, flexShrink: 0 }} />
-                                <span style={{ fontSize: "var(--hz-text-xs)", color: "var(--hz-ink-2)", width: 78, flexShrink: 0 }}>{label}</span>
-                                <div style={{ flex: 1, background: "#f1f5f9", borderRadius: 100, height: 4 }}>
-                                  <div style={{ width: `${expPct}%`, background: color, borderRadius: 100, height: "100%" }} />
-                                </div>
-                                <span style={{ fontSize: "var(--hz-text-xs)", fontWeight: 700, color: "var(--hz-ink)", width: 85, textAlign: "right", flexShrink: 0 }}>
-                                  ₹{Number(val).toLocaleString("en-IN", { maximumFractionDigits: 0 })}
-                                </span>
-                              </div>
+                              <tr key={p.id} className="pm-row" style={{ opacity: inactive ? 0.65 : 1 }}>
+                                <td style={{ ...td, color: "var(--hz-muted)" }}>{i + 1}</td>
+                                <td style={{ ...td, minWidth: 220 }}>
+                                  <div style={{ fontWeight: 800, textDecoration: inactive ? "line-through" : "none" }}>{p.name}</div>
+                                  {p.location && <div style={{ fontSize: "var(--hz-text-md)", color: "#3b82f6", marginTop: 2 }}>📍 {p.location}</div>}
+                                  {p.eligibleForAccounts && <span style={{ display: "inline-block", marginTop: 4, background: "#ede9fe", color: "#7c3aed", borderRadius: 20, padding: "1px 8px", fontSize: "var(--hz-text-sm)", fontWeight: 700 }}>Accounts ✓</span>}
+                                </td>
+                                <td style={{ ...td, minWidth: 180 }}>
+                                  <div style={{ fontWeight: 600 }}>{p.clientName || "—"}</div>
+                                  {p.clientGstNo && <div style={{ fontSize: "var(--hz-text-md)", color: "var(--hz-ink-2)", marginTop: 2 }}>GST {p.clientGstNo}</div>}
+                                </td>
+                                <td style={num}>{fmtINR(p.projectValue)}</td>
+                                <td style={num}>{p.gstPct != null ? `${p.gstPct}%` : "—"}</td>
+                                <td style={{ ...num, fontWeight: 700, color: "#166534" }}>{fmtINR(p.totalValue)}</td>
+                                <td style={td}><div style={{ display: "flex", alignItems: "center", gap: 6 }}>{statusBadge(p.poWoStatus)}{docLink(p.poWoDocUrl)}</div></td>
+                                <td style={td}><div style={{ display: "flex", alignItems: "center", gap: 6 }}>{statusBadge(p.amendedPoWoStatus)}{docLink(p.amendedPoWoDocUrl)}</div></td>
+                                <td style={td}>
+                                  {b.budget == null && b.totalExp === 0 ? <span style={{ color: "var(--hz-faint)" }}>—</span> : (
+                                    <div title={CATS.filter(([k]) => b.summary[k]).map(([k, l]) => `${l}: ${rupee(b.summary[k])}`).join("\n") || "No PWJ documents raised yet"}>
+                                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                                        <div style={{ flex: 1, background: "#f1f5f9", borderRadius: 100, height: 7 }}>
+                                          <div style={{ width: `${b.pct}%`, background: b.barColor, borderRadius: 100, height: "100%" }} />
+                                        </div>
+                                        <span style={{ fontWeight: 800, color: b.barColor, width: 60, textAlign: "right" }}>{b.budget != null ? `${b.pct.toFixed(1)}%` : "—"}</span>
+                                      </div>
+                                      <div style={{ fontSize: "var(--hz-text-sm)", color: "var(--hz-muted)", marginTop: 4 }}>
+                                        {CATS.filter(([k]) => b.summary[k]).map(([k, l]) => `${l} ${rupee(b.summary[k])}`).join(" · ") || "No PWJ documents raised yet"}
+                                      </div>
+                                    </div>
+                                  )}
+                                </td>
+                                <td style={{ ...num, fontWeight: 700, color: b.totalExp ? "#ef4444" : "var(--hz-faint)" }}>{b.totalExp ? rupee(b.totalExp) : "—"}</td>
+                                <td style={{ ...num, fontWeight: 700, color: "#6366f1" }}>{b.budget != null ? rupee(b.budget) : "—"}</td>
+                                <td style={{ ...num, fontWeight: 700, color: profit == null ? "var(--hz-faint)" : profit >= p.quoteValue * 0.2 ? "#10b981" : "#f59e0b" }}>{profit != null ? rupee(profit) : "—"}</td>
+                                <td style={{ ...td, whiteSpace: "nowrap", color: "var(--hz-ink-2)" }}>{fmtDate(p.createdAt)}</td>
+                                <td style={{ ...td, borderRight: "none" }}>
+                                  <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                                    {inactive ? (
+                                      !isCeo && <button onClick={() => reactivateProject(p)} style={{ ...act, background: "#f0fdf4", border: "1px solid #bbf7d0", color: "#16a34a" }}>Reactivate</button>
+                                    ) : (
+                                      <>
+                                        {!isCeo && <button onClick={() => openEditProject(p)} style={{ ...act, background: "#f1f5f9", border: "1px solid #e2e8f0", color: "var(--hz-ink-2)" }}>✏️ Edit</button>}
+                                        {!isCeo && <button onClick={() => deactivateProject(p)} style={{ ...act, background: "#fef2f2", border: "1px solid #fecaca", color: "var(--hz-danger)" }}>Deactivate</button>}
+                                        {(isAdmin || isVP) && (p.eligibleForAccounts
+                                          ? <button onClick={() => toggleAccounts(p, false)} style={{ ...act, background: "#ede9fe", border: "1px solid #c4b5fd", color: "#7c3aed" }}>✓ Added to Accounts</button>
+                                          : <button onClick={() => toggleAccounts(p, true)} style={{ ...act, background: "#f8fafc", border: "1px solid #e2e8f0", color: "var(--hz-ink-2)" }}>＋ Add to Accounts</button>)}
+                                      </>
+                                    )}
+                                    {(isAdmin || isVP) && del(p)}
+                                  </div>
+                                </td>
+                              </tr>
                             );
                           })}
-                          {activeCats.length === 0 && (
-                            <div style={{ fontSize: "var(--hz-text-sm)", color: "var(--hz-ink-2)", textAlign: "center", padding: "4px 0" }}>No PWJ documents raised yet</div>
-                          )}
-                          <div style={{ display: "flex", justifyContent: "space-between", marginTop: 8, paddingTop: 8, borderTop: "1px solid #f1f5f9" }}>
-                            <div>
-                              <div style={{ fontSize: "var(--hz-text-2xs)", color: "var(--hz-ink-2)", textTransform: "uppercase", letterSpacing: "0.04em" }}>Total Expenses</div>
-                              <div style={{ fontSize: "var(--hz-text-md)", fontWeight: 800, color: "#ef4444" }}>₹{Number(totalExp).toLocaleString("en-IN", { maximumFractionDigits: 0 })}</div>
-                            </div>
-                            {budget != null && (
-                              <div style={{ textAlign: "center" }}>
-                                <div style={{ fontSize: "var(--hz-text-2xs)", color: "var(--hz-ink-2)", textTransform: "uppercase", letterSpacing: "0.04em" }}>Budget (80%)</div>
-                                <div style={{ fontSize: "var(--hz-text-md)", fontWeight: 800, color: "#6366f1" }}>₹{Number(budget).toLocaleString("en-IN", { maximumFractionDigits: 0 })}</div>
-                              </div>
-                            )}
-                            {budget != null && (
-                              <div style={{ textAlign: "right" }}>
-                                <div style={{ fontSize: "var(--hz-text-2xs)", color: "var(--hz-ink-2)", textTransform: "uppercase", letterSpacing: "0.04em" }}>Est. Profit</div>
-                                <div style={{ fontSize: "var(--hz-text-md)", fontWeight: 800, color: (p.quoteValue - totalExp) >= p.quoteValue * 0.2 ? "#10b981" : "#f59e0b" }}>
-                                  ₹{Number(p.quoteValue - totalExp).toLocaleString("en-IN", { maximumFractionDigits: 0 })}
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })()}
-                    <div style={{ fontSize: "var(--hz-text-xs)", color: "var(--hz-ink-2)", marginTop: 10 }}>Added {fmtDate(p.createdAt)}</div>
-                  </div>
-                ))}
-              </div>
-
-              {/* Inactive projects */}
-              {inactiveProjects.length > 0 && (
-                <div>
-                  <div style={{ fontSize: "var(--hz-text-md)", fontWeight: 700, color: "var(--hz-ink-2)", marginBottom: 10 }}>INACTIVE PROJECTS ({inactiveProjects.length})</div>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(340px, 1fr))", gap: 10 }}>
-                    {inactiveProjects.map(p => (
-                      <div key={p.id} style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, padding: "14px 18px", opacity: 0.6, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                        <div>
-                          <div style={{ fontWeight: 600, fontSize: "var(--hz-text-md)", color: "var(--hz-ink-2)", textDecoration: "line-through" }}>{p.name}</div>
-                          {p.location && <div style={{ fontSize: "var(--hz-text-sm)", color: "var(--hz-ink-2)" }}>📍 {p.location}</div>}
-                        </div>
-                        <div style={{ display: "flex", gap: 6 }}>
-                          {!isCeo && <button onClick={() => reactivateProject(p)} style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 7, padding: "5px 12px", fontSize: "var(--hz-text-sm)", fontWeight: 600, cursor: "pointer", color: "#16a34a", fontFamily: "inherit" }}>Reactivate</button>}
-                          {(isAdmin || isVP) && (
-                            <DeleteBtn onClick={async () => {
-                              if (!window.confirm(`Permanently delete "${p.name}"? This cannot be undone.`)) return;
-                              const r = await api.permanentDeleteProject(p.id);
-                              if (r.success) { await fetchManagedProjects(); showToast("Project deleted ✅"); }
-                              else showToast(r.message || "Delete failed", "error");
-                            }} title="Delete" />
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+                        </tbody>
+                        {!projShowInactive && rows.length > 1 && (() => {
+                          const sum = f => rows.reduce((a, p) => a + (Number(f(p)) || 0), 0);
+                          const ft = { ...num, position: "sticky", bottom: 0, background: "#f8fafc", fontWeight: 800, borderTop: "2px solid #e2e8f0", borderBottom: "none" };
+                          return (
+                            <tfoot>
+                              <tr>
+                                <td style={{ ...ft, textAlign: "left" }} colSpan={3}>Total · {rows.length} projects</td>
+                                <td style={ft}>{rupee(sum(p => p.projectValue))}</td>
+                                <td style={ft}></td>
+                                <td style={{ ...ft, color: "#166534" }}>{rupee(sum(p => p.totalValue))}</td>
+                                <td style={ft} colSpan={3}></td>
+                                <td style={{ ...ft, color: "#ef4444" }}>{rupee(sum(p => budgetOf(p).totalExp))}</td>
+                                <td style={{ ...ft, color: "#6366f1" }}>{rupee(sum(p => budgetOf(p).budget))}</td>
+                                <td style={ft}>{rupee(sum(p => p.quoteValue != null ? p.quoteValue - budgetOf(p).totalExp : 0))}</td>
+                                <td style={{ ...ft, borderRight: "none" }} colSpan={2}></td>
+                              </tr>
+                            </tfoot>
+                          );
+                        })()}
+                      </table>
+                    </div>
+                    <style>{`.pm-row:hover td { background: #f8fafc; }`}</style>
+                  </>
+                );
+              })()}
 
               {/* ── Create / Edit Modal ── */}
               {projectMgmtModal && (

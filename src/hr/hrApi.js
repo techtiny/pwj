@@ -66,7 +66,8 @@ export function buildPayslipHtml(row, year, month) {
   // nets out to exactly row.takeHome, so Net Pay here always matches the Salary Sheet.
   const lossOfPay = Math.max(0, Number(row.fixedGross || 0) - Number(row.gross || 0));
   const advance = Number(row.advanceDeduction || 0);
-  const totalDeductions = lossOfPay + Number(row.pf || 0) + Number(row.pt || 0) + advance;
+  const otherDed = Number(row.otherDeduction || 0);
+  const totalDeductions = lossOfPay + Number(row.pf || 0) + Number(row.pt || 0) + advance + otherDed;
   const netPay = row.takeHome;
 
   return `<!doctype html><html><head><meta charset="utf-8"/>
@@ -115,6 +116,7 @@ export function buildPayslipHtml(row, year, month) {
     <tr><td>HRA</td><td class="right">${inrP(row.fixedHra)}</td><td>Provident Fund (PF)</td><td class="right">${inrP(row.pf)}</td></tr>
     <tr><td>Other Allowance</td><td class="right">${inrP(row.fixedOther)}</td><td>Professional Tax (PT)</td><td class="right">${inrP(row.pt)}</td></tr>
     ${advance > 0 ? `<tr><td></td><td></td><td>Salary Advance Recovery</td><td class="right">${inrP(advance)}</td></tr>` : ""}
+    ${otherDed > 0 ? `<tr><td></td><td></td><td>${String(row.otherDeductionNote || "Other Deduction").replace(/[<>&]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c]))}</td><td class="right">${inrP(otherDed)}</td></tr>` : ""}
     <tr style="font-weight:700;background:#f8fafc"><td>Total Gross</td><td class="right">${inrP(row.fixedGross)}</td><td>Total Deductions</td><td class="right">${inrP(totalDeductions)}</td></tr>
   </table>
   <table>

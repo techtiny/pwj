@@ -84,9 +84,11 @@ export default function PettyCashPage({ user, title = "Petty Cash", defaultTab =
     });
     return m;
   }, [entries]);
+  // Reimbursement has no per-project limit — engineers can raise any number of claims for any site.
   const blockedProjects = useMemo(
-    () => new Set([...activeCountByProject.entries()].filter(([, count]) => count >= 2).map(([p]) => p)),
-    [activeCountByProject]
+    () => requestType === "REIMBURSEMENT" ? new Set()
+      : new Set([...activeCountByProject.entries()].filter(([, count]) => count >= 2).map(([p]) => p)),
+    [activeCountByProject, requestType]
   );
   const selectedProjectBlocked = form.projectName && blockedProjects.has(form.projectName);
 
@@ -282,6 +284,65 @@ export default function PettyCashPage({ user, title = "Petty Cash", defaultTab =
     return (
       <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
         {urls.map((url, i) => <AttachmentLink key={i} url={url} label={urls.length > 1 ? `Doc ${i + 1}` : "View"} />)}
+      </div>
+    );
+  };
+
+  // Attach proof — several ways in: pick files, take a photo (phone camera), or paste / drop a screenshot.
+  // Works for the first submission and for adding more while the proof waits for Admin's tally.
+  const addProofFiles = (id, list) => {
+    const newFiles = Array.from(list || []).filter(f => f && f.size > 0);
+    if (!newFiles.length) return;
+    setProofState(s => ({ ...s, [id]: { ...s[id], files: [...(s[id]?.files || []), ...newFiles] } }));
+  };
+  const proofOpt = {
+    display: "inline-flex", alignItems: "center", gap: 5, cursor: "pointer", border: "1.5px dashed #cbd5e1", borderRadius: 7,
+    padding: "5px 10px", background: "#f8fafc", color: "var(--hz-ink-2)", fontSize: "var(--hz-text-sm)", fontWeight: 600, whiteSpace: "nowrap",
+  };
+  const renderProofAttach = ({ entry, proof, adding }) => {
+    const files = proof.files || [];
+    const onPaste = e => {
+      const pasted = Array.from(e.clipboardData?.files || []);
+      if (pasted.length) { e.preventDefault(); addProofFiles(entry.id, pasted.map((f, i) => f.name && f.name !== "image.png" ? f : new File([f], `pasted-${Date.now()}-${i + 1}.png`, { type: f.type || "image/png" }))); }
+    };
+    return (
+      <div tabIndex={0} onPaste={onPaste}
+        onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); addProofFiles(entry.id, e.dataTransfer?.files); }}
+        title="You can also paste (Ctrl/⌘+V) a screenshot here, or drop files onto this box"
+        style={{ display: "flex", flexDirection: "column", gap: 6, outline: "none", borderRadius: 8, padding: adding ? "6px 0 0" : 0, borderTop: adding ? "1px dashed #e2e8f0" : "none" }}>
+        {adding && <div style={{ fontSize: "var(--hz-text-xs)", fontWeight: 700, color: "#854d0e" }}>➕ Add more proof (before Admin tallies)</div>}
+        {files.map((f, i) => (
+          <div key={i} style={{ display: "flex", alignItems: "center", gap: 4, fontSize: "var(--hz-text-sm)", color: "#059669" }}>
+            <span>📎</span>
+            <span style={{ maxWidth: 140, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={f.name}>{f.name}</span>
+            <button type="button" onClick={() => handleRemoveProofFile(entry.id, i)}
+              style={{ background: "none", border: "none", color: "var(--hz-danger)", cursor: "pointer", fontSize: "var(--hz-text-md)", lineHeight: 1, padding: 0 }}>✕</button>
+          </div>
+        ))}
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          <label style={proofOpt} title="Pick one or more files — photos, PDF, Word or Excel (.xlsx)">
+            📁 {files.length ? "Add files" : "Upload files"}
+            <input type="file" accept="image/*,application/pdf,.doc,.docx,.xlsx" multiple style={{ display: "none" }}
+              onChange={e => { addProofFiles(entry.id, e.target.files); e.target.value = ""; }} />
+          </label>
+          <label style={proofOpt} title="Take a photo of the bill with your phone camera">
+            📷 Take photo
+            <input type="file" accept="image/*" capture="environment" style={{ display: "none" }}
+              onChange={e => { addProofFiles(entry.id, e.target.files); e.target.value = ""; }} />
+          </label>
+          <label style={proofOpt} title="Choose several photos from your gallery">
+            🖼️ Gallery
+            <input type="file" accept="image/*" multiple style={{ display: "none" }}
+              onChange={e => { addProofFiles(entry.id, e.target.files); e.target.value = ""; }} />
+          </label>
+        </div>
+        <div style={{ fontSize: "var(--hz-text-2xs)", color: "var(--hz-faint)" }}>or paste / drop a screenshot here</div>
+        {files.length > 0 && (
+          <button onClick={() => handleSubmitProof(entry.id)} disabled={proof.uploading}
+            style={{ border: "none", borderRadius: 6, padding: "5px 10px", background: "#1e3a5f", color: "var(--hz-on-dark)", fontSize: "var(--hz-text-sm)", fontWeight: 600, cursor: "pointer", fontFamily: "inherit", opacity: proof.uploading ? 0.6 : 1, alignSelf: "flex-start" }}>
+            {proof.uploading ? `Uploading ${files.length} file(s)…` : adding ? `Add ${files.length} Proof Doc(s)` : `Submit ${files.length} Proof Doc(s)`}
+          </button>
+        )}
       </div>
     );
   };
@@ -666,42 +727,13 @@ export default function PettyCashPage({ user, title = "Petty Cash", defaultTab =
                           receipt at request time, so no separate post-transfer proof step. */}
                       {title !== "Reimbursement" && (
                       <td data-label="Proof" style={TD({ minWidth: 160 })}>
-                        {entry.proofUrl || entry.proofUrls ? (
-                          <ProofCell entry={entry} />
-                        ) : isMine && entry.status === "CASH_TRANSFERRED" ? (
+                        {isMine && (entry.status === "CASH_TRANSFERRED" || entry.status === "PROOF_SUBMITTED") ? (
                           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                            {/* Selected files list */}
-                            {(proof.files || []).map((f, i) => (
-                              <div key={i} style={{ display: "flex", alignItems: "center", gap: 4, fontSize: "var(--hz-text-sm)", color: "#059669" }}>
-                                <span>📎</span>
-                                <span style={{ maxWidth: 100, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.name}</span>
-                                <button type="button" onClick={() => handleRemoveProofFile(entry.id, i)}
-                                  style={{ background: "none", border: "none", color: "var(--hz-danger)", cursor: "pointer", fontSize: "var(--hz-text-md)", lineHeight: 1, padding: 0 }}>✕</button>
-                              </div>
-                            ))}
-                            {/* Add files button */}
-                            <label style={{
-                              display: "flex", alignItems: "center", gap: 5, cursor: "pointer",
-                              border: "1.5px dashed #cbd5e1", borderRadius: 7, padding: "5px 10px",
-                              background: "#f8fafc", color: "var(--hz-ink-2)", fontSize: "var(--hz-text-sm)", fontWeight: 500,
-                            }}>
-                              📎 {(proof.files || []).length > 0 ? "Add more" : "Attach proof"}
-                              <input type="file" accept="image/*,application/pdf,.doc,.docx" multiple
-                                style={{ display: "none" }}
-                                onChange={e => {
-                                  const existing = proof.files || [];
-                                  const newFiles = Array.from(e.target.files || []);
-                                  setProofState(s => ({ ...s, [entry.id]: { ...s[entry.id], files: [...existing, ...newFiles] } }));
-                                  e.target.value = "";
-                                }} />
-                            </label>
-                            {(proof.files || []).length > 0 && (
-                              <button onClick={() => handleSubmitProof(entry.id)} disabled={proof.uploading}
-                                style={{ border: "none", borderRadius: 6, padding: "5px 10px", background: "#1e3a5f", color: "var(--hz-on-dark)", fontSize: "var(--hz-text-sm)", fontWeight: 600, cursor: "pointer", fontFamily: "inherit", opacity: proof.uploading ? 0.6 : 1 }}>
-                                {proof.uploading ? `Uploading ${(proof.files||[]).length} file(s)…` : `Submit ${(proof.files||[]).length} Proof Doc(s)`}
-                              </button>
-                            )}
+                            {(entry.proofUrl || entry.proofUrls) && <ProofCell entry={entry} />}
+                            {renderProofAttach({ entry, proof, adding: entry.status === "PROOF_SUBMITTED" })}
                           </div>
+                        ) : entry.proofUrl || entry.proofUrls ? (
+                          <ProofCell entry={entry} />
                         ) : (
                           <span style={{ color: "var(--hz-ink-2)", fontSize: "var(--hz-text-sm)" }}>
                             {entry.status === "PENDING" || entry.status === "REJECTED" ? "—" : "Awaiting"}
