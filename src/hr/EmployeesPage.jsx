@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Search, Plus, ChevronRight, Bell, Cake, CalendarDays, Hourglass, Hash, Building2, Briefcase, AtSign, Wallet, Landmark } from "lucide-react";
 import { employeeApi, performanceApi, advanceApi, advanceSummary, usersApi, attachmentFullUrl, isExitedEmp, tenureMonths } from "./hrApi";
 import EmployeeProfilePage from "./EmployeeProfilePage";
+import AdjustmentPanel from "./AdjustmentPanel";
 
 const inputS = { border: "1px solid #cbd5e1", borderRadius: 8, padding: "8px 10px", fontSize: "var(--hz-text-sm)", fontFamily: "inherit", boxSizing: "border-box" };
 
@@ -389,6 +390,11 @@ export default function EmployeesPage({ user }) {
                   <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 18, padding: "11px 14px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 10, color: "#991b1b", fontSize: 16 }}>
                     <Bell size={18} strokeWidth={2.4} style={{ flexShrink: 0 }} />
                     <span><b>{pendingTitle(preview)}</b> — open the full profile to {pending[preview.id]?.appeal ? "decide the appeal" : "rate it"}{pendingOf(preview) > 1 ? "s" : ""}.</span>
+                  </div>
+                )}
+                {canManage && !exitedPreview && preview.linkedUsername && (
+                  <div style={{ marginTop: 20 }}>
+                    <AdjustmentPanel key={preview.linkedUsername} linkedUsername={preview.linkedUsername} user={user} />
                   </div>
                 )}
                 <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginTop: 22 }}>
