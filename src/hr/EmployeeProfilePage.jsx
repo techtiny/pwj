@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { employeeApi, performanceApi, advanceApi, advanceSummary, usersApi, uploadImage, attachmentFullUrl, isExitedEmp, tenureMonths, serverDate } from "./hrApi";
 import { PERF_CATEGORIES, CATEGORY_BY_KEY, PARAMETER_SUGGESTIONS, APPEAL_WINDOW_HOURS, scoreOf, CategoryChip, Stars } from "./PerformanceFactors";
 import { DeleteBtn, RejectBtn } from "../ActionButtons";
+import AdjustmentPanel from "./AdjustmentPanel";
 
 const card = { background: "#fff", border: "1px solid #e2e8f0", borderRadius: 16, boxShadow: "0 1px 3px rgba(15,23,42,0.05)" };
 const inputS = { border: "1px solid #cbd5e1", borderRadius: 9, padding: "9px 12px", fontSize: "var(--hz-text-md)", fontFamily: "inherit", boxSizing: "border-box" };
@@ -524,6 +525,9 @@ export default function EmployeeProfilePage({ id, user, onBack }) {
           {emp.sheetRemarks && <div style={{ fontSize: "var(--hz-text-md)", color: "#7c2d12", marginTop: 8, fontStyle: "italic" }}>"{emp.sheetRemarks}"</div>}
         </div>
       )}
+
+      {/* Salary deductions / additions — active employees with a login; reviewers only */}
+      {isReviewer && !isExited && emp.linkedUsername && <AdjustmentPanel linkedUsername={emp.linkedUsername} user={user} />}
 
       {/* Stats */}
       <div style={{ marginBottom: 10, display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>

@@ -45,7 +45,7 @@ const SHEET_COLS = [
   { k: "pf", l: "PF", money: true, total: true },
   { k: "pt", l: "PT", money: true, total: true },
   { k: "advanceDeduction", l: "Advance", money: true, total: true },
-  { k: "otherDeduction", l: "Other Ded", lines: ["Other", "Ded"], money: true, total: true },
+  { k: "netAdjustment", l: "Deduction / Addition", lines: ["Deduction /", "Addition"], money: true, total: true },
   { k: "totalDed", l: "Total Ded", money: true, total: true },
   { k: "takeHome", l: "Take Home", money: true, total: true, bold: true, color: "var(--hz-ink)" },
   { k: "employer", l: "Employer", money: true, total: true },
@@ -107,6 +107,7 @@ export default function SalaryPage({ user }) {
 
   const [defModal, setDefModal] = useState(null);  // { emp, mode: 'define'|'revise' }
   const [adjModal, setAdjModal] = useState(null);  // { row }
+  const [itemsModal, setItemsModal] = useState(null); // { userId } — Deduction / Addition entries
 
   const [approval, setApproval] = useState(null);
 
@@ -218,9 +219,9 @@ export default function SalaryPage({ user }) {
   function printSheet() {
     const title = `HAPPIZO INFRASTRUCTURE AND SOLUTIONS --- SALARY DETAILS FOR THE MONTH OF ${MONTHS[month - 1].toUpperCase()} ${year}`;
     const head = cols.map((c) => `<th${c.remarks ? ' style="width:28%"' : ""}>${c.lines ? c.lines.map(esc).join("<br>") : esc(c.l)}</th>`).join("");
-    const cell = (c, r, i) => `<td class="c${c.bold ? " b" : ""}">${esc(c.money ? inr(r[c.k]) : (c.f ? c.f(r, i) : r[c.k]))}</td>`;
+    const cell = (c, r, i) => `<td class="c${c.bold ? " b" : ""}">${esc(c.k === "netAdjustment" ? signedInr(r[c.k]) : c.money ? inr(r[c.k]) : (c.f ? c.f(r, i) : r[c.k]))}</td>`;
     const body = rows.map((r, i) => `<tr>${cols.map((c) => cell(c, r, i)).join("")}</tr>`).join("");
-    const foot = `<tr class="t">${cols.map((c, i) => c.total ? `<td class="c b">${esc(inr(totals[c.k]))}</td>` : `<td class="c b">${c.k === "name" ? "Total" : ""}</td>`).join("")}</tr>`;
+    const foot = `<tr class="t">${cols.map((c, i) => c.total ? `<td class="c b">${esc(c.k === "netAdjustment" ? signedInr(totals[c.k]) : inr(totals[c.k]))}</td>` : `<td class="c b">${c.k === "name" ? "Total" : ""}</td>`).join("")}</tr>`;
     const ap = approval;
     const approvalLine = ap ? `<p class="ap">${released ? "<b>RELEASED</b> — " : "<b>Not yet released</b> — "}Admin: ${esc(ap.adminApproved ? ap.adminBy : "pending")} · OH: ${esc(ap.ohApproved ? ap.ohBy : "pending")} · VP: ${esc(ap.vpApproved ? ap.vpBy : "pending")} · CEO: ${esc(ap.ceoApproved ? ap.ceoBy : "pending")}</p>` : "";
     const w = window.open("", "_blank");
@@ -245,7 +246,7 @@ tr.t td{background:#f1f5f9}p.ap{font-size:11px;margin:10px 0 0}</style></head><b
       ["Fixed Total Ded", "fixedTotalDed"], ["Fixed Take Home", "fixedTakeHome"],
       ["Fixed Employer", "fixedEmployer"], ["Fixed CTC", "fixedCtc"],
       ["Gross", "gross"], ["Basic", "basic"], ["HRA", "hra"], ["Other Allow", "otherAllowance"],
-      ["PF", "pf"], ["PT", "pt"], ["Advance", "advanceDeduction"], ["Other Deduction", "otherDeduction"], ["Other Deduction For", "otherDeductionNote"], ["Total Ded", "totalDed"], ["Take Home", "takeHome"],
+      ["PF", "pf"], ["PT", "pt"], ["Advance", "advanceDeduction"], ["Deductions", "otherDeduction"], ["Additions", "additionTotal"], ["Deduction / Addition", "netAdjustment"], ["Deduction / Addition Details", "adjustmentSummary"], ["Total Ded", "totalDed"], ["Take Home", "takeHome"],
       ["Employer", "employer"], ["CTC", "ctc"], ["Remarks", "remarks"],
     ];
     const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
@@ -324,6 +325,29 @@ tr.t td{background:#f1f5f9}p.ap{font-size:11px;margin:10px 0 0}</style></head><b
     finally { setBusy(null); }
   }
 
+  async function addItem(r, data) {
+    setBusy("items");
+    try {
+      await salaryApi.addItem(r.userId, year, month, { ...data, username: user?.username, actionBy: user?.fullName || user?.username });
+      await loadSheet();
+      return true;
+    } catch (e) {
+      alert(e.response?.data?.message || "Could not add the entry");
+      return false;
+    } finally { setBusy(null); }
+  }
+
+  async function removeItem(r, item) {
+    if (!window.confirm(`Remove this ${item.type === "ADDITION" ? "addition" : "deduction"} of ₹${Number(item.amount).toLocaleString("en-IN")} — "${item.comment}"?`)) return;
+    setBusy("items");
+    try {
+      await salaryApi.removeItem(r.userId, year, month, item.id, user?.username, user?.fullName || user?.username);
+      await loadSheet();
+    } catch (e) {
+      alert(e.response?.data?.message || "Could not remove the entry");
+    } finally { setBusy(null); }
+  }
+
   async function submitAdjustment(form) {
     setBusy("adj");
     try {
@@ -331,8 +355,6 @@ tr.t td{background:#f1f5f9}p.ap{font-size:11px;margin:10px 0 0}</style></head><b
         extraWorkingDays: form.extraWorkingDays === "" ? null : Number(form.extraWorkingDays),
         manualLopDays: form.manualLopDays === "" ? null : Number(form.manualLopDays),
         manualWorkingDays: form.manualWorkingDays === "" ? null : Number(form.manualWorkingDays),
-        otherDeduction: form.otherDeduction === "" ? null : Number(form.otherDeduction),
-        otherDeductionNote: form.otherDeductionNote?.trim() || null,
         remarks: form.remarks?.trim() || null,
         finalized: form.finalized,
         actionBy: user?.fullName || user?.username,
@@ -492,6 +514,11 @@ tr.t td{background:#f1f5f9}p.ap{font-size:11px;margin:10px 0 0}</style></head><b
                 ) : rows.map((r, ri) => (
                   <tr key={r.userId} style={{ background: r.onHold ? "#fef2f2" : r.finalized ? "#f0fdf4" : "#fff" }}>
                     {cols.map((c) => {
+                      if (c.k === "netAdjustment") return (
+                        <td key={c.k} style={{ ...td, textAlign: "center", ...(isMobile ? { padding: "7px 6px", fontSize: "var(--hz-text-xs)" } : { fontSize: "var(--hz-text-lg)" }) }}>
+                          <AdjustmentCell r={r} canEdit={canAdjust && !sheetLocked} onOpen={() => setItemsModal({ userId: r.userId })} />
+                        </td>
+                      );
                       const val = c.money ? (c.k === "gross" || c.k === "takeHome" ? inr(r[c.k]) : inr0(r[c.k])) : (c.f ? c.f(r, ri) : r[c.k]);
                       const flag = (c.k === "unauthorizedDays" || c.k === "lopDays") && Number(r[c.k]) > 0;
                       const style = c.wrap
@@ -521,7 +548,7 @@ tr.t td{background:#f1f5f9}p.ap{font-size:11px;margin:10px 0 0}</style></head><b
                 <tfoot>
                   <tr style={{ background: "#f8fafc", fontWeight: 800 }}>
                     {cols.map((c, i) => c.total
-                      ? <td key={c.k} style={{ ...td, textAlign: "center", ...(isMobile ? {} : { fontSize: "var(--hz-text-lg)" }) }}>{inr0(totals[c.k])}</td>
+                      ? <td key={c.k} style={{ ...td, textAlign: "center", ...(isMobile ? {} : { fontSize: "var(--hz-text-lg)" }), ...(c.k === "netAdjustment" ? { color: Number(totals[c.k]) < 0 ? "#b91c1c" : Number(totals[c.k]) > 0 ? "#15803d" : undefined } : {}) }}>{c.k === "netAdjustment" ? signedInr(totals[c.k]) : inr0(totals[c.k])}</td>
                       : <td key={c.k} style={{ ...td, textAlign: "center", ...(isMobile ? { padding: "7px 6px", fontSize: "var(--hz-text-xs)" } : { fontSize: "var(--hz-text-lg)" }), ...freezeStyle(c.k, "#f8fafc", 1, isMobile, hasCode) }}>{c.k === "name" ? `Total (${filtered ? `${rows.length} of ${sheet.length}` : rows.length})` : ""}</td>)}
                     <td style={td} colSpan={(canAdjust ? 2 : 1) + (canHold ? 1 : 0)}></td>
                   </tr>
@@ -578,6 +605,12 @@ tr.t td{background:#f1f5f9}p.ap{font-size:11px;margin:10px 0 0}</style></head><b
       )}
 
       {defModal && <StructureModal modal={defModal} busy={busy === "struct"} onClose={() => setDefModal(null)} onSubmit={submitStructure} />}
+      {itemsModal && (() => {
+        const r = sheet.find((x) => x.userId === itemsModal.userId);
+        return r ? <AdjustmentItemsModal row={r} monthLabel={`${MONTHS[month - 1]} ${year}`} canEdit={canAdjust && !sheetLocked}
+          lockedWhy={released ? "This month is released — entries are locked." : inReview ? "The sheet is in review — entries open again only if OH, VP or the CEO rejects it." : !canAdjust ? "Only Admin can add or remove entries." : null}
+          busy={busy === "items"} onClose={() => setItemsModal(null)} onAdd={addItem} onRemove={removeItem} /> : null;
+      })()}
       {adjModal && <AdjustModal row={adjModal.row} canRegularize={role === "ADMIN" && !sheetLocked} onRegularize={regularizeDay} monthLabel={`${MONTHS[month - 1]} ${year}`} busy={busy === "adj"} onClose={() => setAdjModal(null)} onSubmit={submitAdjustment} />}
     </div>
   );
@@ -701,6 +734,112 @@ function HoldCell({ r, busy, onToggle }) {
   );
 }
 
+const signedInr = (v) => {
+  const n = Number(v || 0);
+  return (n > 0 ? "+" : n < 0 ? "−" : "") + "₹" + Math.abs(n).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+};
+
+/** Deduction / Addition column: net amount (green +, red −), entry count; click to see / edit entries. */
+function AdjustmentCell({ r, canEdit, onOpen }) {
+  const items = r.adjustmentItems || [];
+  const net = Number(r.netAdjustment || 0);
+  const tip = items.map((it) => `${it.type === "ADDITION" ? "+" : "−"}₹${Number(it.amount).toLocaleString("en-IN")} ${it.comment}`).join("\n");
+  if (items.length === 0) {
+    return canEdit
+      ? <button onClick={onOpen} title="Add a deduction or addition" style={{ ...btn("#f8fafc", "#475569"), border: "1px dashed #cbd5e1", padding: "4px 10px", fontSize: "var(--hz-text-xs)" }}>+ Add</button>
+      : <span style={{ color: "var(--hz-faint)" }}>—</span>;
+  }
+  return (
+    <button onClick={onOpen} title={tip} style={{ background: "none", border: "none", cursor: "pointer", padding: 0, textAlign: "center" }}>
+      <div style={{ fontWeight: 700, color: net < 0 ? "#b91c1c" : net > 0 ? "#15803d" : "var(--hz-ink)" }}>{signedInr(net)}</div>
+      <div style={{ fontSize: "var(--hz-text-2xs)", color: "#4338ca", textDecoration: "underline" }}>{items.length} {items.length === 1 ? "entry" : "entries"}</div>
+    </button>
+  );
+}
+
+/** List / add / remove this month's deductions and additions, each with a comment. */
+function AdjustmentItemsModal({ row, monthLabel, canEdit, lockedWhy, busy, onClose, onAdd, onRemove }) {
+  const [form, setForm] = useState({ type: "DEDUCTION", amount: "", comment: "" });
+  const items = row.adjustmentItems || [];
+  const amt = Number(form.amount);
+  const valid = amt > 0 && form.comment.trim().length > 0;
+  const preview = Number(row.takeHome || 0) + (valid ? (form.type === "ADDITION" ? amt : -amt) : 0);
+  const submit = async () => {
+    if (!valid || busy) return;
+    if (await onAdd(row, { type: form.type, amount: amt, comment: form.comment.trim() })) setForm((f) => ({ ...f, amount: "", comment: "" }));
+  };
+  const typeBtn = (t, label, bg, fg) => (
+    <button type="button" onClick={() => setForm((f) => ({ ...f, type: t }))}
+      style={{ flex: 1, padding: "8px 10px", borderRadius: 8, fontWeight: 700, cursor: "pointer", fontSize: "var(--hz-text-sm)",
+        border: `1.5px solid ${form.type === t ? fg : "#e2e8f0"}`, background: form.type === t ? bg : "#fff", color: form.type === t ? fg : "var(--hz-muted)" }}>{label}</button>
+  );
+  return (
+    <Overlay onClose={onClose}>
+      <div style={{ fontSize: "var(--hz-text-lg)", fontWeight: 800, color: "var(--hz-ink)" }}>Deduction / Addition — {row.name}</div>
+      <div style={{ fontSize: "var(--hz-text-sm)", color: "var(--hz-muted)", margin: "3px 0 14px" }}>{monthLabel} · flat amounts, applied to this month's take home</div>
+
+      {items.length === 0 ? (
+        <div style={{ fontSize: "var(--hz-text-sm)", color: "var(--hz-faint)", padding: "10px 0 14px" }}>No deductions or additions this month.</div>
+      ) : (
+        <div style={{ border: "1px solid #e2e8f0", borderRadius: 10, marginBottom: 14, overflow: "hidden" }}>
+          {items.map((it, i) => {
+            const add = it.type === "ADDITION";
+            return (
+              <div key={it.id || i} style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: "9px 12px", borderTop: i ? "1px solid #f1f5f9" : "none", background: add ? "#f0fdf4" : "#fef2f2" }}>
+                <div style={{ fontWeight: 800, color: add ? "#15803d" : "#b91c1c", minWidth: 96, fontSize: "var(--hz-text-sm)" }}>{add ? "+" : "−"}₹{Number(it.amount).toLocaleString("en-IN", { maximumFractionDigits: 2 })}</div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: "var(--hz-text-sm)", color: "var(--hz-ink)", wordBreak: "break-word" }}>{it.comment}</div>
+                  <div style={{ fontSize: "var(--hz-text-2xs)", color: "var(--hz-muted)", marginTop: 2 }}>
+                    {add ? "Addition" : "Deduction"}{it.by ? ` · ${it.by}` : ""}{it.at ? ` · ${new Date(it.at).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}
+                  </div>
+                </div>
+                {canEdit && <button onClick={() => onRemove(row, it)} disabled={busy} title="Remove" aria-label="Remove entry" style={{ background: "none", border: "none", cursor: "pointer", color: "#94a3b8", fontSize: 16, padding: 2 }}>✕</button>}
+              </div>
+            );
+          })}
+          <div style={{ display: "flex", justifyContent: "space-between", padding: "9px 12px", borderTop: "1px solid #e2e8f0", background: "#f8fafc", fontWeight: 800, fontSize: "var(--hz-text-sm)" }}>
+            <span>Net this month</span>
+            <span style={{ color: Number(row.netAdjustment) < 0 ? "#b91c1c" : Number(row.netAdjustment) > 0 ? "#15803d" : "var(--hz-ink)" }}>{signedInr(row.netAdjustment)}</span>
+          </div>
+        </div>
+      )}
+
+      {canEdit ? (
+        <>
+          <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+            {typeBtn("DEDUCTION", "− Deduction", "#fef2f2", "#b91c1c")}
+            {typeBtn("ADDITION", "+ Addition", "#f0fdf4", "#15803d")}
+          </div>
+          <Field label="Amount (₹)">
+            <input type="number" min="0" step="0.01" value={form.amount} onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))} style={{ ...inputS, width: "100%" }} placeholder="0" />
+          </Field>
+          <Field label="Comment (required)">
+            <input value={form.comment} maxLength={300} onChange={(e) => setForm((f) => ({ ...f, comment: e.target.value }))} onKeyDown={(e) => { if (e.key === "Enter") submit(); }}
+              style={{ ...inputS, width: "100%" }} placeholder={form.type === "ADDITION" ? "e.g. Site allowance, incentive, arrears" : "e.g. Tool damage recovery, fine"} />
+          </Field>
+          <div style={{ fontSize: "var(--hz-text-sm)", color: preview < 0 ? "#b91c1c" : "#0f766e", background: preview < 0 ? "#fef2f2" : "#f0fdfa", border: `1px solid ${preview < 0 ? "#fecaca" : "#99f6e4"}`, borderRadius: 8, padding: "8px 10px", marginBottom: 14 }}>
+            Take home: ₹{Number(row.takeHome || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}{valid ? <> → <b>₹{preview.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</b></> : ""}
+            {preview < 0 ? " — more than this month's pay" : ""}
+          </div>
+          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+            <button onClick={onClose} style={{ ...btn("#f1f5f9", "var(--hz-ink-2)"), padding: "8px 14px" }}>Close</button>
+            <button onClick={submit} disabled={!valid || busy} style={{ ...btn(form.type === "ADDITION" ? "#15803d" : "#b91c1c", "#fff"), padding: "8px 14px", opacity: !valid || busy ? 0.5 : 1, cursor: !valid || busy ? "not-allowed" : "pointer" }}>
+              {busy ? "Saving…" : form.type === "ADDITION" ? "Add addition" : "Add deduction"}
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          {lockedWhy && <div style={{ fontSize: "var(--hz-text-xs)", color: "var(--hz-muted)", marginBottom: 12 }}>{lockedWhy}</div>}
+          <div style={{ display: "flex", justifyContent: "flex-end" }}>
+            <button onClick={onClose} style={{ ...btn("#f1f5f9", "var(--hz-ink-2)"), padding: "8px 14px" }}>Close</button>
+          </div>
+        </>
+      )}
+    </Overlay>
+  );
+}
+
 function AdjustModal({ row, monthLabel, busy, onClose, onSubmit, canRegularize, onRegularize }) {
   const [leaveType, setLeaveType] = useState("CASUAL");
   const [working, setWorking] = useState(null);
@@ -708,8 +847,6 @@ function AdjustModal({ row, monthLabel, busy, onClose, onSubmit, canRegularize, 
     extraWorkingDays: "",
     manualLopDays: "",
     manualWorkingDays: "",
-    otherDeduction: Number(row.otherDeduction) > 0 ? String(Number(row.otherDeduction)) : "",
-    otherDeductionNote: row.otherDeductionNote || "",
     remarks: row.remarks || "",
     finalized: !!row.finalized,
   });
@@ -754,25 +891,6 @@ function AdjustModal({ row, monthLabel, busy, onClose, onSubmit, canRegularize, 
       <Field label="Manual working days (joiners / mid-month exits / waivers)">
         <input type="number" step="0.5" value={form.manualWorkingDays} onChange={(e) => setForm((f) => ({ ...f, manualWorkingDays: e.target.value }))} style={{ ...inputS, width: "100%" }} placeholder="auto" />
       </Field>
-      <Field label="Other deduction (₹) — fine, recovery, damage, etc. Taken off this month's take home">
-        <input type="number" min="0" step="0.01" value={form.otherDeduction} onChange={(e) => setForm((f) => ({ ...f, otherDeduction: e.target.value }))} style={{ ...inputS, width: "100%" }} placeholder="0" />
-      </Field>
-      {Number(form.otherDeduction) > 0 && (
-        <Field label="Deduction for">
-          <input value={form.otherDeductionNote} maxLength={200} onChange={(e) => setForm((f) => ({ ...f, otherDeductionNote: e.target.value }))} style={{ ...inputS, width: "100%" }} placeholder="e.g. Tool damage recovery" />
-        </Field>
-      )}
-      {(() => {
-        const prev = Number(row.otherDeduction || 0), next = Number(form.otherDeduction || 0);
-        if (!(next >= 0) || prev === next) return null;
-        const th = Number(row.takeHome || 0) + prev - next;
-        return (
-          <div style={{ fontSize: "var(--hz-text-sm)", color: th < 0 ? "#b91c1c" : "#0f766e", background: th < 0 ? "#fef2f2" : "#f0fdfa", border: `1px solid ${th < 0 ? "#fecaca" : "#99f6e4"}`, borderRadius: 8, padding: "8px 10px", marginBottom: 12 }}>
-            Take home: ₹{Number(row.takeHome || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })} → <b>₹{th.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</b>
-            {th < 0 ? " — more than this month's pay" : ""}
-          </div>
-        );
-      })()}
       <Field label="Remarks">
         <textarea value={form.remarks} onChange={(e) => setForm((f) => ({ ...f, remarks: e.target.value }))} style={{ ...inputS, width: "100%", minHeight: 60, resize: "vertical" }} placeholder="e.g. 2 days leave - 1 CL, 1 Sunday working" />
       </Field>

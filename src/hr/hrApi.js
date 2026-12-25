@@ -66,8 +66,22 @@ export function buildPayslipHtml(row, year, month) {
   // nets out to exactly row.takeHome, so Net Pay here always matches the Salary Sheet.
   const lossOfPay = Math.max(0, Number(row.fixedGross || 0) - Number(row.gross || 0));
   const advance = Number(row.advanceDeduction || 0);
-  const otherDed = Number(row.otherDeduction || 0);
+  const esc = (t) => String(t ?? "").replace(/[<>&]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c]));
+  const items = row.adjustmentItems || [];
+  const dedItems = items.filter(it => it.type !== "ADDITION");
+  const addItems = items.filter(it => it.type === "ADDITION");
+  const otherDed = dedItems.reduce((a, it) => a + Number(it.amount || 0), 0);
+  const additions = addItems.reduce((a, it) => a + Number(it.amount || 0), 0);
   const totalDeductions = lossOfPay + Number(row.pf || 0) + Number(row.pt || 0) + advance + otherDed;
+  const totalEarnings = Number(row.fixedGross || 0) + additions;
+  // Extra lines: additions on the earnings side, deductions on the deductions side, paired row by row.
+  const extraRows = [];
+  const dedLines = [...(advance > 0 ? [["Salary Advance Recovery", advance]] : []), ...dedItems.map(it => [esc(it.comment || "Deduction"), Number(it.amount)])];
+  const addLines = addItems.map(it => [esc(it.comment || "Addition"), Number(it.amount)]);
+  for (let i = 0; i < Math.max(dedLines.length, addLines.length); i++) {
+    const a = addLines[i], d = dedLines[i];
+    extraRows.push(`<tr><td>${a ? a[0] : ""}</td><td class="right">${a ? inrP(a[1]) : ""}</td><td>${d ? d[0] : ""}</td><td class="right">${d ? inrP(d[1]) : ""}</td></tr>`);
+  }
   const netPay = row.takeHome;
 
   return `<!doctype html><html><head><meta charset="utf-8"/>
@@ -115,9 +129,8 @@ export function buildPayslipHtml(row, year, month) {
     <tr><td>Basic</td><td class="right">${inrP(row.fixedBasic)}</td><td>Loss of Pay</td><td class="right">${inrP(lossOfPay)}</td></tr>
     <tr><td>HRA</td><td class="right">${inrP(row.fixedHra)}</td><td>Provident Fund (PF)</td><td class="right">${inrP(row.pf)}</td></tr>
     <tr><td>Other Allowance</td><td class="right">${inrP(row.fixedOther)}</td><td>Professional Tax (PT)</td><td class="right">${inrP(row.pt)}</td></tr>
-    ${advance > 0 ? `<tr><td></td><td></td><td>Salary Advance Recovery</td><td class="right">${inrP(advance)}</td></tr>` : ""}
-    ${otherDed > 0 ? `<tr><td></td><td></td><td>${String(row.otherDeductionNote || "Other Deduction").replace(/[<>&]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[c]))}</td><td class="right">${inrP(otherDed)}</td></tr>` : ""}
-    <tr style="font-weight:700;background:#f8fafc"><td>Total Gross</td><td class="right">${inrP(row.fixedGross)}</td><td>Total Deductions</td><td class="right">${inrP(totalDeductions)}</td></tr>
+    ${extraRows.join("")}
+    <tr style="font-weight:700;background:#f8fafc"><td>${additions > 0 ? "Total Earnings" : "Total Gross"}</td><td class="right">${inrP(totalEarnings)}</td><td>Total Deductions</td><td class="right">${inrP(totalDeductions)}</td></tr>
   </table>
   <table>
     <tr class="net"><td>Net Pay for ${PAYSLIP_MONTHS[month - 1].slice(0, 3)}'${String(year).slice(-2)}</td><td class="right">${inrP(netPay)}</td></tr>
@@ -207,6 +220,14 @@ export const salaryApi = {
   adjust:        (userId, year, month, data) =>
     api.patch(`/salary/sheet/${userId}`, data, { params: { year, month } }),
   // VP / Admin / OH / CEO, any time: { hold: true|false, reason, username }
+  // Employee Master profile (reviewers): one login's deduction / addition entries for a month
+  itemsFor:      (linkedUsername, year, month, viewer) =>
+    api.get('/salary/items', { params: { linkedUsername, year, month, viewer } }),
+  // Admin: this month's deduction / addition entries, each with a comment
+  addItem:       (userId, year, month, data) =>
+    api.post(`/salary/sheet/${userId}/items`, data, { params: { year, month } }),
+  removeItem:    (userId, year, month, itemId, username, actionBy) =>
+    api.delete(`/salary/sheet/${userId}/items/${encodeURIComponent(itemId)}`, { params: { year, month, username, actionBy } }),
   hold:          (userId, year, month, data) =>
     api.post(`/salary/sheet/${userId}/hold`, data, { params: { year, month } }),
 };
