@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Search, Plus, ChevronRight, Cake, CalendarDays, Hourglass, Hash, Building2, Briefcase, AtSign, Wallet, Landmark } from "lucide-react";
-import { employeeApi, advanceApi, advanceSummary, usersApi, attachmentFullUrl, isExitedEmp, tenureMonths } from "./hrApi";
+import { Search, Plus, ChevronRight, Bell, Cake, CalendarDays, Hourglass, Hash, Building2, Briefcase, AtSign, Wallet, Landmark } from "lucide-react";
+import { employeeApi, performanceApi, advanceApi, advanceSummary, usersApi, attachmentFullUrl, isExitedEmp, tenureMonths } from "./hrApi";
 import EmployeeProfilePage from "./EmployeeProfilePage";
 
 const inputS = { border: "1px solid #cbd5e1", borderRadius: 8, padding: "8px 10px", fontSize: "var(--hz-text-sm)", fontFamily: "inherit", boxSizing: "border-box" };
@@ -63,6 +63,8 @@ const EM_CSS = `
 .em-item-main { flex:1; min-width:0; }
 .em-item-name { font-size:18px; font-weight:600; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .em-item-sub { font-size:15px; color:#64748b; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:1px; }
+.em-notif { display:inline-flex; align-items:center; gap:3px; flex-shrink:0; background:#dc2626; color:#fff; font-size:13px; font-weight:800; border-radius:100px; padding:2px 8px 2px 6px; line-height:1.3; }
+.em-grp-dot { width:8px; height:8px; border-radius:50%; background:#dc2626; display:inline-block; }
 .em-dot { width:10px; height:10px; border-radius:50%; flex-shrink:0; }
 .em-dot.active { background:#22c55e; }
 .em-dot.exited { background:#ef4444; }
@@ -120,29 +122,60 @@ export default function EmployeesPage({ user }) {
   const [saving, setSaving] = useState(false);
   const [formErr, setFormErr] = useState("");
 
+  // Performance comments waiting on a reviewer, per employee — the same items behind the
+  // "waiting for a rating" / "appeal to decide" notifications. Management staff are the CEO's alone.
+  const [pending, setPending] = useState({}); // employeeId → { rate, appeal }
+  const loadPending = useCallback(async () => {
+    if (!canManage) return;
+    try {
+      const r = await performanceApi.pendingAppeals();
+      const map = {};
+      (r.data?.data || []).forEach(t => {
+        if (user?.role !== "CEO" && /management/i.test(t.department || "")) return;
+        const id = t.remark?.employeeId;
+        if (id == null) return;
+        const m = (map[id] ||= { rate: 0, appeal: 0 });
+        if (t.type === "APPEAL") m.appeal++; else m.rate++;
+      });
+      setPending(map);
+    } catch { setPending({}); }
+  }, [canManage, user?.role]);
+
   const load = useCallback(async () => {
     setLoading(true);
+    loadPending();
     try {
       const r = await employeeApi.list();
       setEmployees(r.data?.data || []);
     } catch { setEmployees([]); }
     setLoading(false);
-  }, []);
+  }, [loadPending]);
 
   useEffect(() => { load(); }, [load]);
 
   const departments = useMemo(() => [...new Set(employees.map(e => e.department).filter(Boolean))].sort(), [employees]);
 
+  const [needsAction, setNeedsAction] = useState(false);
+  const pendingOf = (e) => (e && pending[e.id] ? pending[e.id].rate + pending[e.id].appeal : 0);
+  const pendingTitle = (e) => {
+    const m = pending[e?.id] || {};
+    return [m.appeal ? `${m.appeal} appeal${m.appeal > 1 ? "s" : ""} to decide` : null,
+            m.rate ? `${m.rate} comment${m.rate > 1 ? "s" : ""} waiting for a rating` : null].filter(Boolean).join(" · ");
+  };
+  const pendingTotal = useMemo(() => Object.values(pending).reduce((a, m) => a + m.rate + m.appeal, 0), [pending]);
+  useEffect(() => { if (pendingTotal === 0) setNeedsAction(false); }, [pendingTotal]);
+
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
     return employees.filter(e => {
+      if (needsAction && !(pending[e.id] && pending[e.id].rate + pending[e.id].appeal)) return false;
       if (statusF === "active" && isExitedEmp(e)) return false;
       if (statusF === "exited" && !isExitedEmp(e)) return false;
       if (deptF && e.department !== deptF) return false;
       if (s && !`${e.fullName} ${e.personCode || ""} ${e.designation || ""}`.toLowerCase().includes(s)) return false;
       return true;
     });
-  }, [employees, q, deptF, statusF]);
+  }, [employees, q, deptF, statusF, needsAction, pending]);
 
   // Grouped by department, people sorted by name within each group.
   const groups = useMemo(() => {
@@ -288,12 +321,25 @@ export default function EmployeesPage({ user }) {
               ))}
             </div>
           </div>
-          <div className="em-count">{loading ? "Loading…" : `${filtered.length} of ${employees.length} employees`}</div>
+          <div className="em-count" style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <span>{loading ? "Loading…" : `${filtered.length} of ${employees.length} employees`}</span>
+            {pendingTotal > 0 && (
+              <button onClick={() => setNeedsAction(v => !v)} title="Show only employees with comments waiting on you"
+                style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 5, border: "1px solid " + (needsAction ? "#7f1d1d" : "#dc2626"), background: needsAction ? "#991b1b" : "#dc2626", color: "#fff", boxShadow: needsAction ? "0 0 0 3px rgba(220,38,38,.25)" : "none", borderRadius: 100, padding: "3px 11px", fontSize: 14, fontWeight: 700, cursor: "pointer", fontFamily: "inherit" }}>
+                <Bell size={13} strokeWidth={2.4} /> {pendingTotal} to act on{needsAction ? " ✕" : ""}
+              </button>
+            )}
+          </div>
           <div className="em-list">
             {!loading && filtered.length === 0 && <div className="em-none" style={{ height: 160 }}>No employees match your search.</div>}
             {groups.map(([dept, list]) => (
               <div key={dept}>
-                <div className="em-grp"><span>{dept}</span><span>{list.length}</span></div>
+                <div className="em-grp"><span>{dept}</span>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                    {list.some(e => pendingOf(e)) && <span className="em-grp-dot" title="Someone here has comments waiting on you" />}
+                    {list.length}
+                  </span>
+                </div>
                 {list.map(e => (
                   <div key={e.id} className={`em-item ${preview?.id === e.id ? "sel" : ""} ${isExitedEmp(e) ? "exited" : ""}`}
                     onClick={() => setPreviewId(e.id)} onDoubleClick={() => setSelectedId(e.id)}>
@@ -302,6 +348,11 @@ export default function EmployeesPage({ user }) {
                       <div className="em-item-name">{e.fullName}</div>
                       <div className="em-item-sub">{e.designation || "—"}</div>
                     </div>
+                    {pendingOf(e) > 0 && (
+                      <span className="em-notif" title={pendingTitle(e)}>
+                        <Bell size={12} strokeWidth={2.6} />{pendingOf(e)}
+                      </span>
+                    )}
                     <span className={`em-dot ${isExitedEmp(e) ? "exited" : "active"}`} title={isExitedEmp(e) ? "Exited" : "Active"} />
                   </div>
                 ))}
@@ -334,6 +385,12 @@ export default function EmployeesPage({ user }) {
                     </div>
                   ))}
                 </div>
+                {pendingOf(preview) > 0 && (
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 18, padding: "11px 14px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 10, color: "#991b1b", fontSize: 16 }}>
+                    <Bell size={18} strokeWidth={2.4} style={{ flexShrink: 0 }} />
+                    <span><b>{pendingTitle(preview)}</b> — open the full profile to {pending[preview.id]?.appeal ? "decide the appeal" : "rate it"}{pendingOf(preview) > 1 ? "s" : ""}.</span>
+                  </div>
+                )}
                 <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginTop: 22 }}>
                   <button className="em-open" style={{ marginTop: 0 }} onClick={() => setSelectedId(preview.id)}>Open full profile <ChevronRight size={16} /></button>
                   {canManage && (
