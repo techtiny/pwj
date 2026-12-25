@@ -347,7 +347,17 @@ const api = {
 // ─── HAPPIZO DOCUMENT CONSTANTS ────────────────────────────────────
 const HAPPIZO_LOGO_URL = "/happizo-logo.png";
 
-const PROCUREMENT_SIGNATURE_URL = "/procurement-signature.png";
+const PROCUREMENT_SIGNATURE_URL = "/procurement-signature.png";   // Aakash — Procurement Executive (default)
+// Whose signature goes in the document's procurement box: the procurement person the entry is allocated to.
+// Matched on login username / name, so each signer gets their own signature and title.
+const PROCUREMENT_SIGNERS = [
+  { match: /suresh/i, url: "/procurement-signature-suresh.png", title: "Procurement Engineer" },
+  { match: /aakash/i, url: PROCUREMENT_SIGNATURE_URL, title: "Procurement Executive" },
+];
+const procurementSignerOf = (entry) => {
+  const who = [entry?.allocatedTo, entry?.allocatedToName].filter(Boolean).join(" ");
+  return PROCUREMENT_SIGNERS.find(sg => sg.match.test(who)) || PROCUREMENT_SIGNERS[PROCUREMENT_SIGNERS.length - 1];
+};
 const VP_SIGNATURE_URL = "/vp-signature.png";
 
 const COMPANY_INFO = {
@@ -3888,8 +3898,8 @@ function Dashboard({ user, onLogout: handleLogout }) {
             <div style="border-top:1px solid #888;padding-top:4px;font-size:11px;color:#555;">Authorised Signatory &amp; Date</div>
           </td>
           <td style="width:50%;padding:0 0 0 32px;vertical-align:top;">
-            ${e.docStatus === "VP_APPROVED" ? `<img src="${window.location.origin}${PROCUREMENT_SIGNATURE_URL}" alt="Procurement Signature" style="height:48px;max-width:160px;object-fit:contain;display:block;margin-bottom:4px;" />` : `<div style="height:48px;"></div>`}
-            <div style="border-top:1px solid #888;padding-top:4px;font-size:11px;color:#555;">Procurement Executive &amp; Date</div>
+            ${e.docStatus === "VP_APPROVED" ? `<img src="${window.location.origin}${procurementSignerOf(e).url}" alt="Procurement Signature" style="height:48px;max-width:160px;object-fit:contain;display:block;margin-bottom:4px;" />` : `<div style="height:48px;"></div>`}
+            <div style="border-top:1px solid #888;padding-top:4px;font-size:11px;color:#555;">${procurementSignerOf(e).title} &amp; Date</div>
           </td>
         </tr>
       </table>
@@ -8048,9 +8058,9 @@ function Dashboard({ user, onLogout: handleLogout }) {
                                 <div style={{ borderTop: "1px solid #888", paddingTop: 4, fontSize: "var(--hz-text-md)" }}>Signature & Date</div>
                               </div>
                               <div>
-                                <div style={{ color: "#111", fontSize: "var(--hz-text-md)", marginBottom: 4 }}>Procurement Executive</div>
+                                <div style={{ color: "#111", fontSize: "var(--hz-text-md)", marginBottom: 4 }}>{procurementSignerOf(e).title}</div>
                                 {activeDocStatus === "VP_APPROVED"
-                                  ? <img src={PROCUREMENT_SIGNATURE_URL} alt="Procurement Signature" style={{ height: 48, maxWidth: "100%", objectFit: "contain", objectPosition: "left", display: "block", marginBottom: 4 }} onError={ev => ev.target.style.display = "none"} />
+                                  ? <img src={procurementSignerOf(e).url} alt="Procurement Signature" style={{ height: 48, maxWidth: "100%", objectFit: "contain", objectPosition: "left", display: "block", marginBottom: 4 }} onError={ev => ev.target.style.display = "none"} />
                                   : <div style={{ height: 48 }} />}
                                 <div style={{ borderTop: "1px solid #888", paddingTop: 4, fontSize: "var(--hz-text-md)" }}>Signature & Date</div>
                               </div>
